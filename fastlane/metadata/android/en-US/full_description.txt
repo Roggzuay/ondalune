@@ -22,6 +22,14 @@ Ondalune plays your library from <b>Navidrome</b>, <b>Jellyfin</b> or any <b>Sub
 <li>Custom wet/dry, room size, decay and damping, and five-band EQ presets</li>
 </ul>
 
+<b>Sounds you keep</b>
+<ul>
+<li>Save a speed, a pitch and a reverb for a song or a whole album; the player offers it on a quiet strip above the title and eases into it over three and a half seconds</li>
+<li>Every play is written down with the sound that was on at the time, worked out and kept on this phone</li>
+<li>Headphone crossfeed, and a vinyl layer with groove hiss, platter drift and a needle landing at the start of every song</li>
+<li>Your own five-band equalizer curves, saved by name</li>
+</ul>
+
 <b>Seamless transitions:</b> gapless playback, an album-aware crossfade of up to 12 seconds, and ReplayGain (track or album) that never pushes a song into clipping.
 
 <b>Your Mix:</b> a fresh mix every time you tap play, drawn from your whole library, favouring what you love without letting one artist take over.
@@ -29,7 +37,7 @@ Ondalune plays your library from <b>Navidrome</b>, <b>Jellyfin</b> or any <b>Sub
 <b>A player that follows the music</b>
 <ul>
 <li>The player grows out of the mini player, and covers and colours fade into the next song</li>
-<li>Colours read from the real cover; five animated backgrounds</li>
+<li>Colours read from the real cover; five player backgrounds, four of them reading the music itself</li>
 <li>An honest quality line under the cover: the file's format, what actually plays, and what changes the sound</li>
 <li>Two interface styles, separate fonts, app colours from the cover, Material You, light, dark and AMOLED themes</li>
 </ul>
@@ -40,6 +48,9 @@ Ondalune plays your library from <b>Navidrome</b>, <b>Jellyfin</b> or any <b>Sub
 <li>Offline downloads stored privately in the app, easy to find with the Downloaded filter</li>
 <li>Smart shuffle, songs like the last ones when the queue ends, sleep timer and scrobbling</li>
 <li>Lock-screen playback, media notification and resizable widgets</li>
+<li>A backup file holding every setting, your curves and your saved sounds</li>
+<li>ListenBrainz, listening figures worked out on the phone, and a song picture to share</li>
+<li>Make a mix from three dials — energy, familiarity and era</li>
 </ul>
 
 <b>Private by design:</b> no ads, no analytics, no trackers and no account. Passwords are encrypted with Android's Keystore. Ondalune talks only to your servers and to Wikipedia for missing artist bios. Optional song analysis runs on the phone.

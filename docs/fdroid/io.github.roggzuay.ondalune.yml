@@ -16,9 +16,9 @@ Repo: https://github.com/Roggzuay/ondalune.git
 Binaries: https://github.com/Roggzuay/ondalune/releases/download/v%v/Ondalune-%v-fdroid.apk
 
 Builds:
-  - versionName: X.Y.Z
-    versionCode: 0
-    commit: TODO_full_40_char_sha_of_the_first_tag_submitted
+  - versionName: 2.1.0
+    versionCode: 468200
+    commit: 7e6b97e26e5e69ece06fb8b177aaa5cf9433b181
     subdir: app
     sudo:
       - apt-get update
@@ -28,10 +28,11 @@ Builds:
       - yes
     gradleprops:
       - ondalune.selfUpdate=false
+      - ondalune.cast=false
 
 AllowedAPKSigningKeys: 2b4608125f8267852d26c80bc65690a1fe4255de5beca9f4b7afa5f75e357430
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: X.Y.Z
-CurrentVersionCode: 0
+CurrentVersion: 2.1.0
+CurrentVersionCode: 468200
