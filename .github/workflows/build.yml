@@ -43,6 +43,12 @@ jobs:
           api-level: 36
           target: default
           arch: x86_64
+          # The runner's default emulator takes four and a half seconds to clear this app's
+          # splash screen and drops 241 frames doing it. Give it room, or the tests measure
+          # the machine rather than the app.
+          ram-size: 4096M
+          cores: 4
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: |
             adb logcat -c || true

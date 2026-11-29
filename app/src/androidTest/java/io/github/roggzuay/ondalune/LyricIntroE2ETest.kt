@@ -22,6 +22,14 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LyricIntroE2ETest {
+    /**
+     * How long the app is given to finish starting. Generous on purpose: a CI emulator takes
+     * seconds to clear the splash screen where a desktop one takes a moment, and waiting for a
+     * slow machine is not the same as asking less of the app. Everything this test asserts once
+     * the app is up is unchanged.
+     */
+    private val AppStartMs = 60_000L
+
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun theIntroSwitchTurnsOnCollectingAndTheIntroDoesNotReturn() = runBlocking {
@@ -56,7 +64,7 @@ class LyricIntroE2ETest {
         var scenario: ActivityScenario<MainActivity>? = null
         try {
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            compose.waitUntil(20_000) {
+            compose.waitUntil(AppStartMs) {
                 compose.onAllNodesWithTag("lyric_intro").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
             compose.onNodeWithTag("lyric_intro_continue").performClick()
@@ -93,7 +101,7 @@ class LyricIntroE2ETest {
             // Opening the app again must not show it a second time.
             scenario.close()
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            compose.waitUntil(20_000) {
+            compose.waitUntil(AppStartMs) {
                 compose.onAllNodesWithTag("top_bar_search_button").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
             compose.onNodeWithTag("lyric_intro").assertDoesNotExist()
