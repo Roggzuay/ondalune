@@ -755,4 +755,93 @@ class SoundProfileControllerTest {
         settle()
         assertEquals(rows + 1, db.dao().observePlayHistory(10).first().size)
     }
+
+    // =========================================================================
+    // Saving the sound you made: the reverb has to come with it.
+    // =========================================================================
+
+    /**
+     * The reported bug, in the order it happens: slow the song down, reach for a reverb preset,
+     * then save. The save card holds the sound that will be written, so a preset that never
+     * refreshed it meant the sound saved was the one from before the reverb — the tempo and the
+     * pitch, and nothing else.
+     */
+    @Test
+    fun `a reverb preset picked after a tempo change is part of the sound saved`() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        sound.setPlaybackSpeed(0.80f)
+        sound.selectReverbPreset(ReverbPreset.AMBIENT)
+
+        // Exactly what the ViewModel hands to save(): the card's sound, or the live one when
+        // there is no card.
+        profiles.save(track, SoundProfileScope.TRACK, sound.pendingSave.value ?: sound.currentSnapshot())
+
+        val row = db.dao().findSoundProfile(1L, SoundProfileScope.TRACK.name, "s1")!!.sound
+        assertEquals(0.80f, row.speed, 0.001f)
+        assertTrue("the reverb was dropped from the saved sound", row.reverbEnabled)
+        assertEquals(ReverbPreset.AMBIENT.name, row.reverbPreset)
+        assertTrue("a saved reverb with no wet signal is a reverb that does nothing", row.wetDryMix > 0f)
+    }
+
+    /** Reverb on its own is a sound worth keeping, so it has to offer itself to be saved. */
+    @Test
+    fun `a reverb preset on its own offers the sound to save`() {
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        assertNull(sound.pendingSave.value)
+
+        sound.selectReverbPreset(ReverbPreset.AMBIENT)
+        val offered = sound.pendingSave.value
+        assertTrue("picking a reverb preset never offered the sound to save", offered != null)
+        assertEquals(ReverbPreset.AMBIENT, offered!!.reverb.preset)
+    }
+
+    /** Turning the reverb back off is a change too: the card must not keep offering the wet sound. */
+    @Test
+    fun `resetting the reverb to dry takes it off the sound that would be saved`() {
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        sound.setPlaybackSpeed(0.80f)
+        sound.selectReverbPreset(ReverbPreset.AMBIENT)
+
+        sound.resetReverbToDry()
+        val offered = sound.pendingSave.value
+        assertTrue("the sound to save disappeared when only the reverb was reset", offered != null)
+        assertFalse("the saved sound still carried the reverb that was reset", offered!!.reverb.isActivelyProcessing)
+        assertEquals(0.80f, offered.speedPitch.speed, 0.001f)
+    }
+
+    /**
+     * A sound nobody saved is the whole point of the history. Reaching for a reverb preset is as
+     * deliberate as reaching for the speed, so it opens the play's row the same way.
+     */
+    @Test
+    fun `a reverb preset alone is kept in the history of a play nobody saved`() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        sound.selectReverbPreset(ReverbPreset.AMBIENT)
+        settle()
+
+        val rows = db.dao().observePlayHistory(10).first()
+        assertEquals(1, rows.size)
+        assertTrue("the play was remembered without the reverb it was played with", rows.single().sound.reverbEnabled)
+        assertEquals(ReverbPreset.AMBIENT.name, rows.single().sound.reverbPreset)
+    }
+
+    /** The same hand rule the speed slider gets: picking a preset mid-slide stops the slide. */
+    @Test
+    fun `picking a reverb preset during a slide stops it where it stands`() = runTest(UnconfinedTestDispatcher()) {
+        db.dao().upsertSoundProfile(soundProfileOf(1L, SoundProfileScope.TRACK, "s1", slowed, 1L))
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        profiles.applyOffer()
+        scope.testScheduler.advanceTimeBy(SoundProfileController.GlideMs / 2)
+        scope.testScheduler.runCurrent()
+
+        sound.selectReverbPreset(ReverbPreset.LARGE_HALL)
+        landSlide()
+        assertEquals(ReverbPreset.LARGE_HALL, sound.reverbState.value.preset)
+        assertEquals(0f, profiles.glide.value, 0.0001f)
+    }
 }

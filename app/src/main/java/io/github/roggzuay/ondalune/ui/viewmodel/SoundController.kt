@@ -298,6 +298,9 @@ class SoundController(
         _reverbState.value = updated
         persistReverbState(updated)
         engine.setReverbState(updated)
+        // Picking a preset is a hand on the sound like any other: it has to reach the card that
+        // offers to save it, and it has to call off a slide that would write over it 50ms later.
+        refreshPendingSave()
         showBanner(
             if (updated.isActivelyProcessing) {
                 "Live Reverb: ${preset.label} (${(updated.wetDryMix * 100).roundToInt()}% Wet)"
@@ -371,6 +374,7 @@ class SoundController(
         _reverbState.value = dry
         persistReverbState(dry)
         engine.setReverbState(dry)
+        refreshPendingSave()
         showBanner("Live Reverb reset to clean dry studio signal")
     }
 

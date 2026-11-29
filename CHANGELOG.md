@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.0 (2026-11-29)
+
+### New
+- **Search a line you remember.** Type words from a song's lyrics into the search bar and the song comes up under Lyrics, with the line that matched under its title. It searches the words Ondalune already has: the lyrics written into your files, and the lyrics of every song you have played.
+- **Collect your server's lyrics**, in Settings → Lyrics. A job in the background asks your own server for the lyrics of songs nobody has played yet, so searching finds those too. Off until you switch it on: it is one request per song, only your server is asked, and it picks up where it left off rather than starting again. New songs are collected as they appear.
+- A short **introduction to lyric search** the first time there is a library to search, with a recording of each part.
+
+### Fixed
+- A reverb preset picked from the player was left out of a saved sound: the song kept the speed and the pitch and none of the reverb. Picking a preset now reaches the strip that offers to save the sound, and a preset picked while a saved sound is easing in stops that slide instead of being written over by it. Sounds already saved without their reverb need saving again.
+- A lyrics request that never reached the server was reported as "this song has no lyrics". An unreachable server is now told apart from a real answer, so it is asked again rather than remembered as a song without words.
+
 ## 2.1.0 (2026-11-27)
 
 ### New
