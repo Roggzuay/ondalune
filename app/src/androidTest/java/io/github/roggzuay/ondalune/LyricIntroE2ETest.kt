@@ -71,7 +71,16 @@ class LyricIntroE2ETest {
             }
             compose.onNodeWithTag("lyric_intro_continue").performClick()
             compose.onNodeWithTag("lyric_intro_continue").performClick()
-            compose.onNodeWithTag("lyric_intro_switch").performScrollTo().assertIsOff().performClick()
+            // The page slides in. Until it has arrived the switch is composed but still moving,
+            // and a tap goes to where it no longer is -- which is exactly what CI kept hitting:
+            // the switch there, reading Off, and the handler never run. assertIsDisplayed is the
+            // question "is it really on screen yet", so wait for that to hold before tapping.
+            compose.waitUntil(AppStartMs) {
+                runCatching {
+                    compose.onNodeWithTag("lyric_intro_switch").performScrollTo().assertIsDisplayed()
+                }.isSuccess
+            }
+            compose.onNodeWithTag("lyric_intro_switch").assertIsOff().performClick()
             try {
                 compose.waitUntil(10_000) { prefs.getBoolean("cfg_index_server_lyrics", false) }
             } catch (timeout: ComposeTimeoutException) {
@@ -93,10 +102,17 @@ class LyricIntroE2ETest {
                     .firstOrNull()?.config?.getOrNull(SemanticsProperties.ToggleableState)
                 val banner = compose.onAllNodesWithText("Collecting your server's lyrics", substring = true)
                     .fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                // Where the tap went, and where the window ends: a centre outside the window is a
+                // tap delivered to nothing.
+                val node = compose.onAllNodesWithTag("lyric_intro_switch")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+                val where = node?.boundsInRoot?.let { "(${it.left},${it.top})-(${it.right},${it.bottom})" }
+                val root = runCatching { compose.onRoot().fetchSemanticsNode().size }
+                    .getOrNull()?.let { "${it.width}x${it.height}" }
                 throw AssertionError(
                     "Tapping the switch did not write cfg_index_server_lyrics. " +
                         "prefs=$kept intro=$introNodes switch=$switchNodes continue=$continueNodes " +
-                        "switchReads=$shown banner=$banner",
+                        "switchReads=$shown banner=$banner at=$where window=$root",
                     timeout
                 )
             }
