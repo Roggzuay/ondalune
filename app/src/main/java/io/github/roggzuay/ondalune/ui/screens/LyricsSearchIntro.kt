@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -183,7 +184,16 @@ fun LyricsSearchIntro(
                                 .widthIn(max = 460.dp)
                                 .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large)
-                                .clickable(role = Role.Switch) { onIndexServerLyricsChange(!indexServerLyrics) }
+                                // One handler for the whole row. A clickable row around a switch
+                                // that is also clickable gives the same tap two owners, and which
+                                // of them wins is down to timing: the switch went on and straight
+                                // back off again on a slower device.
+                                .toggleable(
+                                    value = indexServerLyrics,
+                                    onValueChange = onIndexServerLyricsChange,
+                                    role = Role.Switch
+                                )
+                                .testTag("lyric_intro_switch")
                                 .padding(horizontal = 20.dp, vertical = 12.dp)
                         ) {
                             Text(
@@ -191,11 +201,7 @@ fun LyricsSearchIntro(
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.weight(1f)
                             )
-                            Switch(
-                                checked = indexServerLyrics,
-                                onCheckedChange = onIndexServerLyricsChange,
-                                modifier = Modifier.testTag("lyric_intro_switch")
-                            )
+                            Switch(checked = indexServerLyrics, onCheckedChange = null)
                         }
                     }
                 }
