@@ -2,6 +2,8 @@ package io.github.roggzuay.ondalune
 
 import android.content.Context
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -83,9 +85,18 @@ class LyricIntroE2ETest {
                     .fetchSemanticsNodes(atLeastOneRootRequired = false).size
                 val continueNodes = compose.onAllNodesWithTag("lyric_intro_continue")
                     .fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                // The one thing that splits what is left: what the switch itself now reads.
+                // On means the tap ran the handler and the app's own state moved, so the write
+                // is the problem. Off means the tap never reached the handler at all.
+                val shown = compose.onAllNodesWithTag("lyric_intro_switch")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                    .firstOrNull()?.config?.getOrNull(SemanticsProperties.ToggleableState)
+                val banner = compose.onAllNodesWithText("Collecting your server's lyrics", substring = true)
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).size
                 throw AssertionError(
                     "Tapping the switch did not write cfg_index_server_lyrics. " +
-                        "prefs=$kept intro=$introNodes switch=$switchNodes continue=$continueNodes",
+                        "prefs=$kept intro=$introNodes switch=$switchNodes continue=$continueNodes " +
+                        "switchReads=$shown banner=$banner",
                     timeout
                 )
             }
