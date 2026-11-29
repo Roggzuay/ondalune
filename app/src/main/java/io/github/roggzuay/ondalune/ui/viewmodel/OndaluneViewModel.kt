@@ -2017,8 +2017,12 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     /** Collecting the server's lyrics for songs nobody has played, so search can find their words. */
     fun setIndexServerLyrics(enabled: Boolean) {
         settings.setIndexServerLyrics(enabled)
-        LyricsIndexWorker.schedule(getApplication(), enabled)
         _statusBanner.value = if (enabled) "Collecting your server's lyrics" else "Stopped collecting lyrics"
+        // Off the main thread: the first call to WorkManager.getInstance builds its database, and
+        // on a slow phone that is seconds of a frozen screen under the finger that just tapped.
+        viewModelScope.launch(Dispatchers.Default) {
+            LyricsIndexWorker.schedule(getApplication(), enabled)
+        }
     }
 
     fun setCheckForUpdates(enabled: Boolean) {
