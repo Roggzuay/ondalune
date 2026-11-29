@@ -257,12 +257,14 @@ object LibraryQueries {
             val score = smartMatchScore(
                 query = query,
                 primaryFields = listOf(track.title, track.artist, track.album, track.genre),
+                // Lyrics are deliberately absent here. Raw LRC carries `[00:12.34]` timestamps,
+                // which this scorer matched as text: "12" hit every synced song in the library.
+                // Lyrics are searched separately, by LyricsIndex, which indexes only the words.
                 secondaryFields = listOf(
                     track.suffix,
                     track.year.toString(),
                     track.folderPath,
-                    track.musicalKey,
-                    track.syncedLyricsRaw
+                    track.musicalKey
                 )
             )
             if (score > 0) track to score else null

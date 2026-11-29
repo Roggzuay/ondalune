@@ -88,7 +88,9 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -2251,6 +2253,8 @@ fun SmartDynamicSearchScreen(
     matchedPlaylists: List<SubsonicPlaylist>,
     matchedGenres: List<SubsonicGenre>,
     matchedFolders: List<SubsonicFolder>,
+    /** Songs whose words contain the search, each with the line that matched. */
+    lyricHits: List<io.github.roggzuay.ondalune.data.lyrics.LyricHit> = emptyList(),
     currentTrackId: String?,
     isPlaying: Boolean,
     selectedAlbumId: String?,
@@ -2351,7 +2355,8 @@ fun SmartDynamicSearchScreen(
     BackHandler { onCloseSearch() }
 
     var activeScope by remember { mutableStateOf(SearchScopeTab.ALL) }
-    val totalMatches = matchedTracks.size + matchedAlbums.size + matchedArtists.size +
+    val songMatches = (matchedTracks + lyricHits.map { it.track }).distinctBy { it.serverId to it.id }.size
+    val totalMatches = songMatches + matchedAlbums.size + matchedArtists.size +
         matchedPlaylists.size + matchedGenres.size + matchedFolders.size
     SelectableTracks(matchedTracks)
 
@@ -2371,7 +2376,7 @@ fun SmartDynamicSearchScreen(
             ) {
                 val tabsWithCounts = listOf(
                     SearchScopeTab.ALL to totalMatches,
-                    SearchScopeTab.SONGS to matchedTracks.size,
+                    SearchScopeTab.SONGS to songMatches,
                     SearchScopeTab.ALBUMS to matchedAlbums.size,
                     SearchScopeTab.ARTISTS to matchedArtists.size,
                     SearchScopeTab.PLAYLISTS to matchedPlaylists.size,
@@ -2617,6 +2622,33 @@ fun SmartDynamicSearchScreen(
                 }
             }
 
+            // Matching Lyrics Section — the song you remember a line of but not the name of.
+            if ((activeScope == SearchScopeTab.ALL || activeScope == SearchScopeTab.SONGS) && lyricHits.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Lyrics (${lyricHits.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                val displayedLyrics = if (activeScope == SearchScopeTab.ALL) lyricHits.take(5) else lyricHits
+                item {
+                    Text(
+                        text = "From lyrics saved on this device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(displayedLyrics, key = { "search_lyr_${it.track.serverId}_${it.track.id}" }) { hit ->
+                    LyricMatchRow(
+                        hit = hit,
+                        isCurrent = hit.track.id == currentTrackId,
+                        isPlaying = isPlaying,
+                        onPlay = { onPlayTrack(hit.track, displayedLyrics.map { it.track }) }
+                    )
+                }
+            }
+
             // Matching Albums Section
             if ((activeScope == SearchScopeTab.ALL || activeScope == SearchScopeTab.ALBUMS) && matchedAlbums.isNotEmpty()) {
                 item {
@@ -2823,3 +2855,56 @@ fun SmartDynamicSearchScreen(
 }
 
 
+
+/**
+ * A song found by its words, quoting the line that matched.
+ *
+ * The quoted line is the whole point: without it the row is indistinguishable from a title match
+ * and gives no reason for being in the results.
+ */
+@Composable
+private fun LyricMatchRow(
+    hit: io.github.roggzuay.ondalune.data.lyrics.LyricHit,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onPlay: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onPlay,
+        shape = RoundedCornerShape(18.dp),
+        color = if (isCurrent) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("search_lyric_${hit.track.serverId}_${hit.track.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (isCurrent && isPlaying) Icons.Filled.GraphicEq else Icons.Filled.FormatQuote,
+                contentDescription = null,
+                tint = if (isCurrent) scheme.onPrimaryContainer else scheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "“${hit.line}”",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isCurrent) scheme.onPrimaryContainer else scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${hit.track.title} • ${hit.track.artist}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isCurrent) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}

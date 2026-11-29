@@ -160,7 +160,14 @@ class JellyfinClient(private val deviceId: String, private val appVersion: Strin
 
     /** The server's lyrics for a song (Jellyfin 10.9 and later); synced when the lines carry start times. */
     suspend fun lyrics(server: SubsonicServerConfig, itemId: String): TrackLyricsResult = withContext(Dispatchers.IO) {
-        val json = runCatching { call(server, "Audio/$itemId/Lyrics")?.let(::JSONObject) }.getOrNull()
+        // A request that never reached the server is not an answer of "no lyrics"; see
+        // [LyricsServerUnreachable].
+        val raw = try {
+            call(server, "Audio/$itemId/Lyrics")
+        } catch (e: Exception) {
+            throw LyricsServerUnreachable(e)
+        }
+        val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?: return@withContext TrackLyricsResult()
         val lines = json.optJSONArray("Lyrics") ?: return@withContext TrackLyricsResult()
         val parsed = (0 until lines.length()).map { lines.getJSONObject(it) }

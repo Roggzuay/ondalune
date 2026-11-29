@@ -241,6 +241,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     val librarySortOption by viewModel.librarySortOption.collectAsStateWithLifecycle()
     val favouritesFilterTab by viewModel.favouritesFilterTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val lyricHits by viewModel.lyricResults.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.items.collectAsStateWithLifecycle()
 
     val currentTrack by viewModel.playback.currentTrack.collectAsStateWithLifecycle()
@@ -874,6 +875,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                         matchedPlaylists = playlists,
                                         matchedGenres = genres,
                                         matchedFolders = folders,
+                                        lyricHits = lyricHits,
                                         currentTrackId = currentTrack?.id,
                                         isPlaying = isPlaying,
                                         selectedAlbumId = selectedAlbumId,
@@ -1157,6 +1159,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onSetGapless = viewModel.settings::setGaplessPlayback,
                                             onSetAutoplay = viewModel.settings::setAutoplaySimilar,
                                             onSetFindLyricsOnline = viewModel.settings::setFindLyricsOnline,
+                                            onSetIndexServerLyrics = viewModel::setIndexServerLyrics,
                                             motionCacheBytes = motionCacheBytes,
                                             motionLibraryRun = motionLibraryRun,
                                             onSetMotionArtwork = viewModel::setMotionArtwork,
@@ -1680,7 +1683,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
                 // Once the library has mixes, and after setup and any "What's new".
                 val homeIntroSeen by viewModel.homeIntroSeen.collectAsStateWithLifecycle()
-                if (!homeIntroSeen && !showServerOnboarding && whatsNew == null && homeShelves.mixes.isNotEmpty() && !isPlayerExpanded) {
+                val introsClear = !showServerOnboarding && whatsNew == null && !isPlayerExpanded
+                if (!homeIntroSeen && introsClear && homeShelves.mixes.isNotEmpty()) {
                     HomeIntro(
                         mixes = homeShelves.mixes,
                         autoplay = customizationSettings.autoplaySimilar,
@@ -1688,6 +1692,16 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                         songAnalysis = customizationSettings.songAnalysis,
                         onSongAnalysisChange = viewModel::setSongAnalysis,
                         onDone = viewModel::dismissHomeIntro
+                    )
+                }
+
+                // Lyric search, once there is a library to search: never stacked on another intro.
+                val lyricIntroSeen by viewModel.lyricIntroSeen.collectAsStateWithLifecycle()
+                if (!lyricIntroSeen && homeIntroSeen && introsClear && allTracks.isNotEmpty()) {
+                    LyricsSearchIntro(
+                        indexServerLyrics = customizationSettings.indexServerLyrics,
+                        onIndexServerLyricsChange = viewModel::setIndexServerLyrics,
+                        onDone = viewModel::dismissLyricIntro
                     )
                 }
 

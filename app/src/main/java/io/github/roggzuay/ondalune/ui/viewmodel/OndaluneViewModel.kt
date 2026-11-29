@@ -102,12 +102,15 @@ import io.github.roggzuay.ondalune.data.repository.OndaluneRepository
 import io.github.roggzuay.ondalune.ui.components.AppIconLauncherManager
 import io.github.roggzuay.ondalune.ui.components.ReleaseNotes
 import io.github.roggzuay.ondalune.ui.components.majorMinor
+import io.github.roggzuay.ondalune.data.lyrics.LyricsIndexWorker
 import io.github.roggzuay.ondalune.ui.components.whatsNewToShow
 import io.github.roggzuay.ondalune.BuildConfig
 import io.github.roggzuay.ondalune.widget.MediaBridgeCommand
 import io.github.roggzuay.ondalune.widget.OndaluneMediaBridge
 import io.github.roggzuay.ondalune.widget.OndalunePlaybackRuntime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -894,6 +897,15 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         prefs.edit().putBoolean(PREF_HOME_INTRO_SEEN, true).apply()
     }
 
+    private val _lyricIntroSeen = MutableStateFlow(prefs.getBoolean(PREF_LYRIC_INTRO_SEEN, false))
+    /** Whether "Search the line, not the title" has been shown (once, after the Home intro). */
+    val lyricIntroSeen: StateFlow<Boolean> = _lyricIntroSeen.asStateFlow()
+
+    fun dismissLyricIntro() {
+        _lyricIntroSeen.value = true
+        prefs.edit().putBoolean(PREF_LYRIC_INTRO_SEEN, true).apply()
+    }
+
     /** Plays a Home mix from its first song. */
     fun playMix(mix: LibraryMix) {
         if (mix.tracks.isEmpty()) return
@@ -991,47 +1003,66 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         repository.deriveFolders(trackList)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * The search as the library filters below see it.
+     *
+     * Typing is not a search. Without this, every keystroke rescored the whole library six times
+     * over — once per filtered list — on the main thread. Clearing is not held back, so emptying
+     * the box restores the full lists at once.
+     */
+    @OptIn(FlowPreview::class)
+    private val debouncedQuery: Flow<String> = _searchQuery
+        .debounce { if (it.isEmpty()) 0L else 180L }
+        .distinctUntilChanged()
+
+    val lyricResults: StateFlow<List<io.github.roggzuay.ondalune.data.lyrics.LyricHit>> =
+        io.github.roggzuay.ondalune.data.lyrics.lyricSearchResults(
+            tracks = tracks,
+            query = _searchQuery,
+            store = io.github.roggzuay.ondalune.data.lyrics.LyricsStore(application),
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val filteredTracks: StateFlow<List<SubsonicTrack>> = combine(
         tracks,
-        _searchQuery
+        debouncedQuery
     ) { trackList, query ->
         LibraryQueries.searchTracks(trackList, query)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredAlbums: StateFlow<List<SubsonicAlbum>> = combine(
         albums,
-        _searchQuery
+        debouncedQuery
     ) { albumList, query ->
         LibraryQueries.searchAlbums(albumList, query)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredArtists: StateFlow<List<SubsonicArtist>> = combine(
         artists,
-        _searchQuery
+        debouncedQuery
     ) { artistList, query ->
         LibraryQueries.searchArtists(artistList, query)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredPlaylists: StateFlow<List<SubsonicPlaylist>> = combine(
         playlists,
-        _searchQuery
+        debouncedQuery
     ) { playlistList, query ->
         LibraryQueries.searchPlaylists(playlistList, query)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredGenres: StateFlow<List<SubsonicGenre>> = combine(
         genres,
-        _searchQuery
+        debouncedQuery
     ) { genreList, query ->
         LibraryQueries.searchGenres(genreList, query)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredFolders: StateFlow<List<SubsonicFolder>> = combine(
         folders,
-        _searchQuery
+        debouncedQuery
     ) { folderList, query ->
         LibraryQueries.searchFolders(folderList, query)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** This phone's own engine, under whatever is routing the music (see [routedEngine]). */
     private val localEngine = object : PlaybackEngine {
@@ -1218,6 +1249,8 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         updates.refreshUpdateInfo()
         UpdateCheckWorker.schedule(application, settings.customization.value.checkForUpdates)
         LibrarySyncWorker.schedule(application, settings.customization.value.librarySyncHours)
+        LyricsIndexWorker.load(application)
+        LyricsIndexWorker.schedule(application, settings.customization.value.indexServerLyrics)
         viewModelScope.launch {
             val activeServer = repository.ensureSeeded()
             _activeServerId.value = activeServer.id
@@ -1981,6 +2014,13 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         _statusBanner.value = "Home Widget Theme: ${mode.label}"
     }
 
+    /** Collecting the server's lyrics for songs nobody has played, so search can find their words. */
+    fun setIndexServerLyrics(enabled: Boolean) {
+        settings.setIndexServerLyrics(enabled)
+        LyricsIndexWorker.schedule(getApplication(), enabled)
+        _statusBanner.value = if (enabled) "Collecting your server's lyrics" else "Stopped collecting lyrics"
+    }
+
     fun setCheckForUpdates(enabled: Boolean) {
         settings.update { it.copy(checkForUpdates = enabled) }
         UpdateCheckWorker.schedule(getApplication(), enabled)
@@ -2350,6 +2390,7 @@ private const val CAR_LIBRARY_WAIT_MS = 10_000L
 private const val PREF_YOUR_MIX = "your_mix_today"
 private const val PREF_FAVOURITE_ARTISTS = "favourite_artist_ids"
 private const val PREF_HOME_INTRO_SEEN = "intro_home_learns_seen"
+private const val PREF_LYRIC_INTRO_SEEN = "intro_lyric_search_seen"
 private val LosslessSuffixes = setOf("FLAC", "ALAC", "WAV", "AIFF", "AIF", "APE", "WV", "DSF", "DFF")
 
 data class LibraryFilters(

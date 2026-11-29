@@ -781,6 +781,10 @@ class OpenSubsonicClient {
             }
         }
 
+        // A request that never reached the server is not an answer of "no lyrics". Collecting a
+        // whole library turns on that difference: without it, one pass on a sleeping server would
+        // write off every song as having none.
+        var unreachable: Exception? = null
         if (!server.isDemoServer) {
             // 1. Try OpenSubsonic structured lyrics (/rest/getLyricsBySongId.view)
             val structuredUrl = buildEndpointUrl(
@@ -840,7 +844,8 @@ class OpenSubsonicClient {
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    unreachable = e
                 }
             }
 
@@ -884,11 +889,13 @@ class OpenSubsonicClient {
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    unreachable = e
                 }
             }
         }
 
+        unreachable?.let { throw LyricsServerUnreachable(it) }
         TrackLyricsResult(
             availability = LyricsAvailability.UNAVAILABLE,
             syncedLines = emptyList(),
@@ -1013,3 +1020,11 @@ internal fun isoToMs(iso: String): Long {
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).parse(iso.take(19) + zone)!!.time
     }.getOrDefault(0L)
 }
+
+/**
+ * The server could not be reached while its lyrics were asked for.
+ *
+ * Playback treats this as "nothing to show for now" and keeps the copy it has; collecting a
+ * library's lyrics treats it as "ask again later" rather than writing the song off.
+ */
+class LyricsServerUnreachable(cause: Throwable) : java.io.IOException("Lyrics request never reached the server", cause)

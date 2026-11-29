@@ -9,6 +9,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * What Ondalune holds for one song beside its server's lyrics: lyrics found on or picked from
@@ -43,6 +46,14 @@ data class LyricsOverlay(
 class LyricsStore(context: Context) {
     private val dir = File(context.applicationContext.filesDir, "lyrics")
 
+    /** All store instances share successful-write notifications for the search index. */
+    val changes get() = updates
+
+    private companion object {
+        val revision = MutableStateFlow(0L)
+        val updates = revision.asStateFlow()
+    }
+
     fun overlay(key: String): LyricsOverlay? = read("$key.json")?.let { runCatching { overlayFrom(it) }.getOrNull() }
 
     fun saveOverlay(key: String, overlay: LyricsOverlay) = write("$key.json", overlayJson(overlay))
@@ -50,17 +61,45 @@ class LyricsStore(context: Context) {
     /** The server's lyrics as last fetched, for playing offline. */
     fun serverCopy(key: String): TrackLyricsResult? = read("$key.server.json")?.let { runCatching { resultFrom(it) }.getOrNull() }
 
-    fun saveServerCopy(key: String, result: TrackLyricsResult) = write("$key.server.json", resultJson(result))
+    fun saveServerCopy(key: String, result: TrackLyricsResult, notify: Boolean = true) =
+        write("$key.server.json", resultJson(result), notify)
+
+    /** Whether the server's lyrics for this song are already kept, without parsing the file. */
+    fun hasServerCopy(key: String): Boolean = File(dir, "$key.server.json").isFile
+
+    /** Whether anything was found, chosen or dismissed for this song, without parsing the file. */
+    fun hasOverlay(key: String): Boolean = File(dir, "$key.json").isFile
+
+    /**
+     * When the server was last asked about this song and had nothing (epoch ms), or null.
+     *
+     * Without this, every pass over the library would ask again about every song the server has no
+     * lyrics for, which on a large library is most of it.
+     */
+    fun serverMissAt(key: String): Long? =
+        File(dir, "$key.miss").takeIf { it.isFile }?.let { runCatching { it.readText().trim().toLong() }.getOrNull() }
+
+    fun markServerMiss(key: String, at: Long = System.currentTimeMillis()) {
+        dir.mkdirs()
+        runCatching { File(dir, "$key.miss").writeText(at.toString()) }
+    }
+
+    /**
+     * Tells the search index that saved lyrics changed. Saving in bulk passes `notify = false` and
+     * calls this once at the end: a bump per song would restart the index while someone is typing.
+     */
+    fun notifyChanged() = revision.update { it + 1 }
 
     private fun read(name: String): JSONObject? =
         File(dir, name).takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
 
-    private fun write(name: String, json: JSONObject) {
+    private fun write(name: String, json: JSONObject, notify: Boolean = true) {
         dir.mkdirs()
         val target = File(dir, name)
         val partial = File(dir, "$name.part")
         partial.writeText(json.toString())
         if (!partial.renameTo(target)) partial.delete()
+        else if (notify) revision.update { it + 1 }
     }
 }
 

@@ -128,6 +128,10 @@ class SettingsStore(private val prefs: SharedPreferences) {
         update { it.copy(findLyricsOnline = enabled) }
     }
 
+    fun setIndexServerLyrics(enabled: Boolean) {
+        update { it.copy(indexServerLyrics = enabled) }
+    }
+
     fun setDolbyPassthrough(enabled: Boolean) {
         update { it.copy(dolbyPassthrough = enabled) }
     }
@@ -265,6 +269,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             gaplessPlayback = prefs.getBoolean("cfg_gapless", defaults.gaplessPlayback),
             autoplaySimilar = prefs.getBoolean("cfg_autoplay", defaults.autoplaySimilar),
             findLyricsOnline = prefs.getBoolean("cfg_find_lyrics_online", defaults.findLyricsOnline),
+            indexServerLyrics = prefs.getBoolean("cfg_index_server_lyrics", defaults.indexServerLyrics),
             dolbyPassthrough = prefs.getBoolean("cfg_dolby_passthrough", defaults.dolbyPassthrough),
             songAnalysis = prefs.getBoolean("cfg_song_analysis", defaults.songAnalysis),
             replayGainMode = ReplayGainMode.entries.find { it.name == prefs.getString("cfg_replay_gain", defaults.replayGainMode.name) } ?: defaults.replayGainMode,
@@ -329,6 +334,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putBoolean("cfg_gapless", s.gaplessPlayback)
             .putBoolean("cfg_autoplay", s.autoplaySimilar)
             .putBoolean("cfg_find_lyrics_online", s.findLyricsOnline)
+            .putBoolean("cfg_index_server_lyrics", s.indexServerLyrics)
             .putBoolean("cfg_dolby_passthrough", s.dolbyPassthrough)
             .putBoolean("cfg_song_analysis", s.songAnalysis)
             .putString("cfg_replay_gain", s.replayGainMode.name)

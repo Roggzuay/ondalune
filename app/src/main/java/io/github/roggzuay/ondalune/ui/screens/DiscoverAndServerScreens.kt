@@ -140,6 +140,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.roggzuay.ondalune.data.lyrics.LyricsIndexWorker
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -506,6 +508,7 @@ fun SettingsCustomizationScreen(
     onSetGapless: (Boolean) -> Unit,
     onSetAutoplay: (Boolean) -> Unit = {},
     onSetFindLyricsOnline: (Boolean) -> Unit = {},
+    onSetIndexServerLyrics: (Boolean) -> Unit = {},
     /** Space the saved moving artwork takes, in bytes; -1 while unknown. */
     motionCacheBytes: Long = -1L,
     motionLibraryRun: MotionArtworkRepository.LibraryRun? = null,
@@ -1407,7 +1410,12 @@ fun SettingsCustomizationScreen(
             val isExpanded = expandedMap[SettingsExpandableSection.LYRICS] == true
             ExpandableSettingsSectionCard(
                 section = SettingsExpandableSection.LYRICS,
-                badgeText = if (settings.findLyricsOnline) "Online" else "Server only",
+                badgeText = when {
+                    settings.indexServerLyrics && settings.findLyricsOnline -> "Online · Collecting"
+                    settings.indexServerLyrics -> "Collecting"
+                    settings.findLyricsOnline -> "Online"
+                    else -> "Server only"
+                },
                 isExpanded = isExpanded,
                 onToggleExpand = {
                     expandedMap[SettingsExpandableSection.LYRICS] = !isExpanded
@@ -1422,6 +1430,28 @@ fun SettingsCustomizationScreen(
                         onCheckedChange = onSetFindLyricsOnline,
                         testTag = "toggle_find_lyrics_online"
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    SettingsToggleRow(
+                        title = "Collect your server's lyrics",
+                        subtitle = "Search finds a song by a line of its words once Ondalune has those words. Playing a song fetches them; this asks your server for the rest of your library too, a song at a time, in the background. Only your server is asked",
+                        checked = settings.indexServerLyrics,
+                        onCheckedChange = onSetIndexServerLyrics,
+                        testTag = "toggle_index_server_lyrics"
+                    )
+                    if (settings.indexServerLyrics) {
+                        val indexing by LyricsIndexWorker.progress.collectAsStateWithLifecycle()
+                        Text(
+                            text = when {
+                                indexing.remaining > 0 -> "${indexing.saved} songs' lyrics saved · ${indexing.remaining} to go"
+                                indexing.saved > 0 -> "${indexing.saved} songs' lyrics saved. New songs are collected as they appear"
+                                indexing.finished -> "Nothing left to ask your server for"
+                                else -> "Starts as soon as there's a network"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("lyric_index_status")
+                        )
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),

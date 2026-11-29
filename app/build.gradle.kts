@@ -41,6 +41,24 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// CI runs these stages in order; an ordinary local test run still includes every test.
+tasks.withType<Test>().configureEach {
+  val integrationTests = listOf(
+    "*LyricsIndexTest", "*LyricsSearchFlowTest", "*LyricSearchScreenTest",
+    "*ServerLyricsIndexIntegrationTest", "*LyricsSearchIntroScreenTest"
+  )
+  filter {
+    when (providers.gradleProperty("testStage").orNull) {
+      "unit" -> {
+        integrationTests.forEach { excludeTestsMatching(it) }
+        excludeTestsMatching("*PerformanceTest")
+      }
+      "integration" -> integrationTests.forEach { includeTestsMatching(it) }
+      "perf" -> includeTestsMatching("*PerformanceTest")
+    }
+  }
+}
+
 android {
   namespace = "io.github.roggzuay.ondalune"
   compileSdk = 37
@@ -150,6 +168,8 @@ dependencies {
   implementation("androidx.profileinstaller:profileinstaller:1.4.1")
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
+  // The lyric-search intro plays short recordings of the feature; Coil needs a GIF decoder.
+  implementation(libs.coil.gif)
   implementation("dev.chrisbanes.haze:haze:1.7.3")
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)

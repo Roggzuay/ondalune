@@ -1,0 +1,94 @@
+package io.github.roggzuay.ondalune
+
+import android.content.Context
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.roggzuay.ondalune.data.local.OndaluneDatabase
+import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
+import io.github.roggzuay.ondalune.data.model.SubsonicTrack
+import io.github.roggzuay.ondalune.ui.screens.OndaluneLaunchIntroTracker
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The lyric-search intro in the real app: it appears once there is a library, its switch writes
+ * the setting, and it does not come back after it has been seen.
+ */
+@RunWith(AndroidJUnit4::class)
+class LyricIntroE2ETest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun theIntroSwitchTurnsOnCollectingAndTheIntroDoesNotReturn() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val prefs = context.getSharedPreferences("ondalune_prefs", Context.MODE_PRIVATE)
+        val onboarding = prefs.getBoolean("onboarding_completed", false)
+        val collecting = prefs.getBoolean("cfg_index_server_lyrics", false)
+        val dao = OndaluneDatabase.getInstance(context).dao()
+        val previousServer = dao.getActiveServer()
+        val server = SubsonicServerConfig(
+            id = -998, name = "Lyric intro E2E", baseUrl = "https://example.invalid", username = "",
+            passwordOrToken = "", isDemoServer = true, isActive = true
+        )
+        val song = SubsonicTrack(
+            id = "lyric-intro-song", serverId = server.id, title = "Test Song", artist = "Test Artist",
+            artistId = "a", album = "Test Album", albumId = "al", durationSec = 200, bitRate = 0, suffix = "FLAC"
+        )
+        dao.insertServer(server)
+        dao.insertTracks(listOf(song))
+        dao.setActiveServer(server.id)
+        prefs.edit()
+            .putBoolean("onboarding_completed", true)
+            .putBoolean("intro_home_learns_seen", true)
+            .putBoolean("intro_lyric_search_seen", false)
+            .putBoolean("cfg_index_server_lyrics", false)
+            .commit()
+        OndaluneLaunchIntroTracker.markCompleted()
+        var scenario: ActivityScenario<MainActivity>? = null
+        try {
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithTag("lyric_intro").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
+            compose.onNodeWithTag("lyric_intro_continue").performClick()
+            compose.onNodeWithTag("lyric_intro_continue").performClick()
+            compose.onNodeWithTag("lyric_intro_switch").performScrollTo().assertIsOff().performClick()
+            compose.waitUntil(10_000) { prefs.getBoolean("cfg_index_server_lyrics", false) }
+            compose.onNodeWithTag("lyric_intro_switch").assertIsOn()
+
+            compose.onNodeWithTag("lyric_intro_continue").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("lyric_intro").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+            }
+            assertTrue(prefs.getBoolean("intro_lyric_search_seen", false))
+            assertTrue(prefs.getBoolean("cfg_index_server_lyrics", false))
+
+            // Opening the app again must not show it a second time.
+            scenario.close()
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithTag("top_bar_search_button").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
+            compose.onNodeWithTag("lyric_intro").assertDoesNotExist()
+        } finally {
+            scenario?.close()
+            dao.deleteTracks(server.id, listOf(song.id))
+            dao.updateServer(server.copy(isDemoServer = false, isActive = false))
+            dao.deleteServer(server.id)
+            if (previousServer != null) dao.setActiveServer(previousServer.id)
+            prefs.edit().putBoolean("onboarding_completed", onboarding)
+                .putBoolean("cfg_index_server_lyrics", collecting)
+                .putBoolean("intro_lyric_search_seen", true)
+                .commit()
+        }
+    }
+}

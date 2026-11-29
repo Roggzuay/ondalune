@@ -468,9 +468,14 @@ class ExampleRobolectricTest {
             serverId = 2L,
             syncedLyricsRaw = ""
         )
-        val lyricsResult = repo.fetchLyricsResult(realServer, realTrackWithoutLyrics)
-        assertEquals(io.github.roggzuay.ondalune.data.model.LyricsAvailability.UNAVAILABLE, lyricsResult.availability)
-        assertTrue("Expected empty lines when server has no lyrics", lyricsResult.lines.isEmpty())
+        // A server that can't be reached says nothing at all, which is not the same as saying a song
+        // has no lyrics; collecting a library's lyrics depends on telling the two apart. Nothing is
+        // invented either way.
+        val lyricsFailure = runCatching { repo.fetchLyricsResult(realServer, realTrackWithoutLyrics) }.exceptionOrNull()
+        assertTrue(
+            "Expected an unreachable server to say so, got $lyricsFailure",
+            lyricsFailure is io.github.roggzuay.ondalune.data.network.LyricsServerUnreachable
+        )
 
         // Verify offline download manager stores demo track into persistent offline storage
         val downloadManager = io.github.roggzuay.ondalune.data.local.OndaluneDownloadManager(context, db.dao(), client)

@@ -770,6 +770,11 @@ data class PlayerCustomizationSettings(
     /** Look up missing or better-timed lyrics on LRCLIB by title, artist, album and length. */
     val findLyricsOnline: Boolean = true,
     /**
+     * Ask your own server for the lyrics of songs nobody has played yet, so lyric search can find
+     * them. Off until switched on: it is one request per song, and only your server is asked.
+     */
+    val indexServerLyrics: Boolean = false,
+    /**
      * Hand Dolby songs to the phone's own Dolby engine when the phone and its output take them, and
      * stream them as the original file even on mobile data (converting them removes the Dolby).
      */
