@@ -75,10 +75,29 @@ class LyricIntroE2ETest {
             // and a tap goes to where it no longer is -- which is exactly what CI kept hitting:
             // the switch there, reading Off, and the handler never run. assertIsDisplayed is the
             // question "is it really on screen yet", so wait for that to hold before tapping.
-            compose.waitUntil(AppStartMs) {
-                runCatching {
-                    compose.onNodeWithTag("lyric_intro_switch").performScrollTo().assertIsDisplayed()
-                }.isSuccess
+            try {
+                compose.waitUntil(AppStartMs) {
+                    runCatching {
+                        compose.onNodeWithTag("lyric_intro_switch").performScrollTo().assertIsDisplayed()
+                    }.isSuccess
+                }
+            } catch (timeout: ComposeTimeoutException) {
+                // Never displayed. Say where it is and how big the window is, and report what
+                // scrolling to it and asserting it actually complained about -- the loop above
+                // throws those away, which is why the last run said nothing.
+                val node = compose.onAllNodesWithTag("lyric_intro_switch")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+                val root = runCatching { compose.onRoot().fetchSemanticsNode().size }.getOrNull()
+                val scroll = runCatching { compose.onNodeWithTag("lyric_intro_switch").performScrollTo() }
+                    .exceptionOrNull()?.message?.lineSequence()?.firstOrNull()
+                val displayed = runCatching { compose.onNodeWithTag("lyric_intro_switch").assertIsDisplayed() }
+                    .exceptionOrNull()?.message?.lineSequence()?.take(3)?.joinToString(" | ")
+                throw AssertionError(
+                    "The intro's switch never came on screen. " +
+                        "inRoot=${node?.boundsInRoot} inWindow=${node?.boundsInWindow} " +
+                        "size=${node?.size} window=$root scrollTo=$scroll displayed=$displayed",
+                    timeout
+                )
             }
             compose.onNodeWithTag("lyric_intro_switch").assertIsOff().performClick()
             try {
