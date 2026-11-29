@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 (2026-11-29)
+## 2.1.1 (2026-11-29)
 
 ### New
 - **Search a line you remember.** Type words from a song's lyrics into the search bar and the song comes up under Lyrics, with the line that matched under its title. It searches the words Ondalune already has: the lyrics written into your files, and the lyrics of every song you have played.
