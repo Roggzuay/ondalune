@@ -62,7 +62,25 @@ class LyricIntroE2ETest {
             compose.onNodeWithTag("lyric_intro_continue").performClick()
             compose.onNodeWithTag("lyric_intro_continue").performClick()
             compose.onNodeWithTag("lyric_intro_switch").performScrollTo().assertIsOff().performClick()
-            compose.waitUntil(10_000) { prefs.getBoolean("cfg_index_server_lyrics", false) }
+            try {
+                compose.waitUntil(10_000) { prefs.getBoolean("cfg_index_server_lyrics", false) }
+            } catch (timeout: ComposeTimeoutException) {
+                // A bare "condition not satisfied" says nothing about why. Report what the app
+                // was actually showing and holding, so a failure on a machine we cannot reach is
+                // read rather than guessed at.
+                val kept = prefs.all.filterKeys { it.startsWith("cfg_index") || it.startsWith("intro_") }
+                val introNodes = compose.onAllNodesWithTag("lyric_intro")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                val switchNodes = compose.onAllNodesWithTag("lyric_intro_switch")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                val continueNodes = compose.onAllNodesWithTag("lyric_intro_continue")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                throw AssertionError(
+                    "Tapping the switch did not write cfg_index_server_lyrics. " +
+                        "prefs=$kept intro=$introNodes switch=$switchNodes continue=$continueNodes",
+                    timeout
+                )
+            }
             compose.onNodeWithTag("lyric_intro_switch").assertIsOn()
 
             compose.onNodeWithTag("lyric_intro_continue").performClick()

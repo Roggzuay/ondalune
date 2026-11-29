@@ -45,9 +45,10 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            set -o pipefail
-            trap 'adb logcat -d > e2e-logcat.txt; adb shell run-as io.github.roggzuay.ondalune cat shared_prefs/ondalune_prefs.xml > e2e-prefs.xml 2>&1 || true' EXIT
-            ./gradlew connectedDebugAndroidTest --no-configuration-cache
+            adb logcat -c || true
+            ./gradlew connectedDebugAndroidTest --no-configuration-cache || failed=1
+            adb logcat -d > e2e-logcat.txt || true
+            [ -n "$failed" ] && exit 1
             ./gradlew connectedDebugAndroidTest -Pondalune.cast=false --no-configuration-cache
       - name: Performance (100 ms for a warm index of 10,000 songs)
         run: ./gradlew testDebugUnitTest -PtestStage=perf --no-configuration-cache
@@ -72,5 +73,4 @@ jobs:
             app/build/reports/
             app/build/outputs/androidTest-results/
             e2e-logcat.txt
-            e2e-prefs.xml
           if-no-files-found: ignore
