@@ -252,7 +252,7 @@ interface OndaluneDao {
     suspend fun deleteTracks(serverId: Long, trackIds: List<String>)
 
     @Query("UPDATE subsonic_tracks SET starred = :starred, starredAtMs = :starredAtMs WHERE id = :trackId")
-    suspend fun updateTrackStarred(trackId: String, starred: Boolean, starredAtMs: Long)
+    suspend fun updateTrackStarred(trackId: String, starred: Boolean, starredAtMs: Long): Int
 
     @Query("UPDATE subsonic_tracks SET playCount = playCount + 1 WHERE id = :trackId")
     suspend fun incrementPlayCount(trackId: String)

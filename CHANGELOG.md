@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.1 (2026-12-03)
+
+### New
+- **YouTube Music as a music source**, in the GitHub build. Sign in when the update opens, or later in **Settings → Music sources**, and your songs, likes, albums and playlists sit next to your server's music. Search reaches songs beyond your library too. YouTube Music joins the server in use rather than replacing it, and the library filter shows one source or both. Songs from YouTube Music stream only: Ondalune never downloads anything from YouTube. Nothing goes to Google or YouTube unless you sign in. The F-Droid build has no YouTube Music code at all.
+- **Report a problem**, in Settings, opens the bug form on GitHub with the version and phone filled in, and shares a diagnostic report you can read first. Server addresses, names, passwords and sign-in details are removed on your phone. Nothing is sent by itself.
+- If Ondalune closes on its own, it offers to report it the next time you open it.
+- **A new icon, the Lunar O.** If you chose Paper, Slate or Graphite, your choice stays, with the new shape. The themed icon uses it too.
+- **A shorter opening:** the icon's grooves ripple out once, the name fades in, and the app is there. Opening from a notification, a widget or a song file goes straight to it.
+
+### Changed
+- One GitHub build and one F-Droid build. The GitHub build has YouTube Music and in-app updates; the F-Droid build has neither.
+
+### Fixed
+- Sharing a now-playing card did not work in the F-Droid build.
+
 ## 2.1.1 (2026-11-29)
 
 ### New

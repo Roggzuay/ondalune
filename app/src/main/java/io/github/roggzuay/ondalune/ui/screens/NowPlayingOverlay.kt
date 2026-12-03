@@ -155,6 +155,7 @@ import io.github.roggzuay.ondalune.data.model.SpeedPitchState
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.data.model.TrackLyricsResult
 import io.github.roggzuay.ondalune.ui.components.AnimatedAudioBarsIndicator
+import io.github.roggzuay.ondalune.ui.components.TrackSourceIndicator
 import io.github.roggzuay.ondalune.ui.components.ExpressiveArtwork
 import io.github.roggzuay.ondalune.ui.components.MotionArtworkInfoSheet
 import io.github.roggzuay.ondalune.ui.components.MotionBackdrop
@@ -393,13 +394,16 @@ fun FloatingExpressiveMiniPlayer(
                             )
                         }
                         // Plain text here: the whole bar is a tap target to expand the player.
-                        Text(
-                            text = "${track.artist} • ${track.album}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            TrackSourceIndicator(track, iconOnly = true)
+                            Text(
+                                text = "${track.artist} • ${track.album}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
@@ -793,7 +797,7 @@ fun NowPlayingStudioOverlay(
                         positionMs = { position.value },
                         durationMs = durationMs,
                         audioQuality = audioQuality,
-                        sleepTimerActive = sleepTimerState.isActive,
+                        sleepTimerState = sleepTimerState,
                         shuffleEnabled = shuffleEnabled,
                         shuffleMode = shuffleMode,
                         repeatMode = repeatMode,
@@ -1578,7 +1582,7 @@ private fun PlayerControls(
     positionMs: () -> Long,
     durationMs: Long,
     audioQuality: AudioQuality?,
-    sleepTimerActive: Boolean,
+    sleepTimerState: SleepTimerState,
     shuffleEnabled: Boolean,
     shuffleMode: ShuffleMode,
     repeatMode: RepeatMode,
@@ -1658,6 +1662,7 @@ private fun PlayerControls(
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(initialDelayMillis = 1800)
                     )
+                    TrackSourceIndicator(track)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = track.artist,
@@ -1751,89 +1756,24 @@ private fun PlayerControls(
 
         // Folding away below the transport is what carries the play buttons down to the bottom.
         AnimatedVisibility(visible = !bare, enter = bareEnter, exit = bareExit) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val haptics = LocalHapticFeedbackManager.current ?: rememberHapticFeedbackManager()
-            val queueOpen = activeTab == NowPlayingSheetTab.QUEUE
-            // The transport folds away with the lyrics up; play/pause stays reachable here.
-            AnimatedVisibility(
-                visible = lyricsOpen,
-                enter = expandHorizontally(tween(320)) + fadeIn(tween(240, delayMillis = 80)),
-                exit = shrinkHorizontally(tween(320)) + fadeOut(tween(160)),
-                modifier = Modifier.weight(1f)
-            ) {
-                FilledIconButton(onClick = onTogglePlay, modifier = Modifier.testTag("lyrics_play_pause")) {
-                    Icon(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play"
-                    )
-                }
-            }
-            // The tab itself, not lyricsOpen: with lyrics beside the cover the controls stay but it still closes.
-            val lyricsTab = activeTab == NowPlayingSheetTab.LYRICS
-            PlayerToggle(
-                checked = lyricsTab,
-                onToggle = { onSelectTab(if (lyricsTab) NowPlayingSheetTab.COVER else NowPlayingSheetTab.LYRICS) },
-                icon = Icons.Filled.Lyrics,
-                description = "Lyrics",
-                tag = "now_playing_tab_lyrics",
-                modifier = Modifier.weight(1f)
+            PlayerActionRow(
+                trackKey = "${track.serverId}:${track.id}",
+                isPlaying = isPlaying,
+                lyricsOpen = lyricsOpen,
+                activeTab = activeTab,
+                shuffleEnabled = shuffleEnabled,
+                shuffleMode = shuffleMode,
+                repeatMode = repeatMode,
+                sleepTimerState = sleepTimerState,
+                download = download,
+                onSelectTab = onSelectTab,
+                onTogglePlay = onTogglePlay,
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeat = onCycleRepeat,
+                onOpenSleepTimerSheet = onOpenSleepTimerSheet,
+                onShareSong = onShareSong,
+                modifier = Modifier.padding(top = 18.dp)
             )
-            PlayerToggle(
-                checked = queueOpen,
-                onToggle = { onSelectTab(if (queueOpen) NowPlayingSheetTab.COVER else NowPlayingSheetTab.QUEUE) },
-                icon = Icons.AutoMirrored.Filled.QueueMusic,
-                description = "Queue",
-                tag = "now_playing_tab_queue",
-                modifier = Modifier.weight(1f)
-            )
-            Row(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                PlayerToggle(
-                    checked = shuffleEnabled,
-                    onToggle = {
-                        haptics.performToggleOption(!shuffleEnabled)
-                        onToggleShuffle()
-                    },
-                    icon = if (shuffleMode == ShuffleMode.SMART) Icons.Filled.ShuffleOn else Icons.Filled.Shuffle,
-                    description = "Shuffle: ${shuffleMode.label}",
-                    tag = "shuffle_button",
-                    modifier = Modifier.weight(1f)
-                )
-                // Three states: the loop dimmed for off, lit for the whole queue, and the "1" loop
-                // for this song. Off and all share an icon, told apart by the lit state.
-                PlayerToggle(
-                    checked = repeatMode != RepeatMode.OFF,
-                    onToggle = {
-                        haptics.performToggleOption(repeatMode == RepeatMode.OFF)
-                        onCycleRepeat()
-                    },
-                    icon = if (repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    description = repeatMode.label,
-                    tag = "repeat_button",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            PlayerToggle(
-                checked = sleepTimerActive,
-                onToggle = onOpenSleepTimerSheet,
-                icon = Icons.Filled.Bedtime,
-                description = "Sleep timer",
-                tag = "open_sleep_timer_pill",
-                modifier = Modifier.weight(1f)
-            )
-            PlayerToggle(
-                checked = false,
-                onToggle = onShareSong,
-                icon = Icons.Filled.IosShare,
-                description = "Share this song",
-                tag = "share_song_pill",
-                modifier = Modifier.weight(1f)
-            )
-            download?.let { PlayerDownloadButton(it, Modifier.weight(1f)) }
-        }
         }
     }
 }
@@ -1935,35 +1875,6 @@ private fun PlayerProgress(
     )
 }
 
-/** Just the icon, with no backing: the theme colour when on, quiet when off. */
-@Composable
-private fun playerToggleColors() = IconButtonDefaults.iconToggleButtonColors(
-    containerColor = Color.Transparent,
-    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-)
-
-/** One of the icon toggles in the player's bottom row. */
-@Composable
-private fun PlayerToggle(
-    checked: Boolean,
-    onToggle: () -> Unit,
-    icon: ImageVector,
-    description: String,
-    tag: String,
-    modifier: Modifier = Modifier
-) {
-    IconToggleButton(
-        checked = checked,
-        onCheckedChange = { onToggle() },
-        colors = playerToggleColors(),
-        shapes = IconButtonDefaults.toggleableShapes(),
-        modifier = modifier.height(48.dp).testTag(tag)
-    ) {
-        Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
-    }
-}
 
 /**
  * Material 3 Expressive Partial Bottom Sheet for the "Play Next / Up Next" Queue.
@@ -2277,28 +2188,3 @@ class PlayerDownload(
     val onResume: () -> Unit,
     val onRemove: () -> Unit
 )
-
-/** The shared [DownloadButton] (cloud, spinner, progress ring, done) as a bare icon toggle. */
-@Composable
-private fun PlayerDownloadButton(download: PlayerDownload, modifier: Modifier = Modifier) {
-    val status = remember(download.state) { downloadStatusOf(listOf(download.state)) }
-    DownloadButton(
-        status = status,
-        onDownload = download.onDownload,
-        onCancel = download.onCancel,
-        onResume = download.onResume,
-        onRemove = download.onRemove,
-        modifier = modifier
-    ) { onClick, content ->
-        IconToggleButton(
-            checked = status.phase == DownloadPhase.SAVED,
-            onCheckedChange = { onClick() },
-            colors = playerToggleColors(),
-            shapes = IconButtonDefaults.toggleableShapes(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("now_playing_download")
-        ) { content() }
-    }
-}

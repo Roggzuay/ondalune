@@ -10,4 +10,12 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+    <!-- Google account sessions must not inherit private-server HTTP or user-CA trust. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">google.com</domain>
+        <domain includeSubdomains="true">youtube.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

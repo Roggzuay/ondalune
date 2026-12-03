@@ -6,11 +6,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
 import io.github.roggzuay.ondalune.ui.components.LocalHapticFeedbackManager
 import io.github.roggzuay.ondalune.ui.components.LocalHold
+import io.github.roggzuay.ondalune.data.repository.OndaluneRepository
 import io.github.roggzuay.ondalune.data.model.countOf
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SegmentedButton
 import io.github.roggzuay.ondalune.data.model.SourceType
+import io.github.roggzuay.ondalune.ytm.YouTubeMusic
 import io.github.roggzuay.ondalune.data.model.StreamQualities
 import io.github.roggzuay.ondalune.data.model.StreamQuality
 import io.github.roggzuay.ondalune.data.model.streamQuality
@@ -281,6 +280,7 @@ enum class SettingsExpandableSection(
  */
 @Composable
 fun FavouritesCollectionScreen(
+    sourceFilters: @Composable () -> Unit = {},
     tracks: List<SubsonicTrack>,
     albums: List<SubsonicAlbum>,
     activeFilter: FavouritesFilterTab,
@@ -388,8 +388,12 @@ fun FavouritesCollectionScreen(
                             Text("Shuffle")
                         }
                     }
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FavouritesFilterTab.entries.forEach { tab ->
+                    LazyRow(
+                        modifier = Modifier.testTag("collection_source_controls"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(FavouritesFilterTab.entries) { tab ->
                             FilterChip(
                                 selected = tab == activeFilter,
                                 onClick = { onSelectFilter(tab) },
@@ -397,6 +401,7 @@ fun FavouritesCollectionScreen(
                                 modifier = Modifier.testTag("fav_filter_${tab.name.lowercase()}")
                             )
                         }
+                        item { sourceFilters() }
                     }
                 }
             }
@@ -1705,7 +1710,7 @@ fun SettingsCustomizationScreen(
                                 }
                             }
 
-                            val diag = pingDiagnostic
+                            val diag = pingDiagnostic?.takeIf { it.showsWith(activeServer) }
                             if (diag != null) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
@@ -1750,8 +1755,10 @@ fun SettingsCustomizationScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = LocalContentColor.current.copy(alpha = 0.78f)
                                     )
-                                    val diag = pingDiagnostic
-                                    if (isCurrent && diag != null) {
+                                    // Only the result about this source: a switch still under way keeps
+                                    // the previous source's result, and that's not about this row.
+                                    val diag = pingDiagnostic?.takeIf { it.isAbout(srv) }
+                                    if (diag != null) {
                                         Text(
                                             text = diag.statusMessage,
                                             style = MaterialTheme.typography.bodySmall,
@@ -1766,6 +1773,13 @@ fun SettingsCustomizationScreen(
                                         imageVector = Icons.Filled.CheckCircle,
                                         contentDescription = "In use",
                                         tint = LocalContentColor.current
+                                    )
+                                } else if (OndaluneRepository.isCompanion(srv)) {
+                                    // YouTube Music joins the server in use; it's in the library too.
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = "In your library",
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -1785,6 +1799,14 @@ fun SettingsCustomizationScreen(
 
                     ServerTypePicker(serverType) { serverType = it }
 
+                    if (serverType == SourceType.YOUTUBE_MUSIC) YouTubeMusic.SignInButton { cookies ->
+                        onTestAndSaveServer(
+                            "YouTube Music", YouTubeMusic.BASE_URL, "youtube", cookies, false,
+                            activeServer.transcodeFormat, activeServer.maxBitRate, SourceType.YOUTUBE_MUSIC
+                        )
+                    }
+
+                    if (serverType != SourceType.YOUTUBE_MUSIC) {
                     OutlinedTextField(
                         value = serverName,
                         onValueChange = { serverName = it },
@@ -1893,6 +1915,7 @@ fun SettingsCustomizationScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Connect ${serverType.label} server")
                     }
+                    }
                 }
             }
         }
@@ -1916,6 +1939,8 @@ fun SettingsCustomizationScreen(
                 onGoBack = onGoBackVersion,
                 onAllVersions = onAllVersions
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            io.github.roggzuay.ondalune.ui.components.ReportProblemRow()
             Spacer(modifier = Modifier.height(12.dp))
             AboutLicencesRow()
             Spacer(modifier = Modifier.height(12.dp))
@@ -3754,19 +3779,15 @@ private fun MoodMixesPanel(
     }
 }
 
-/** OpenSubsonic or Jellyfin, for the add-server forms. */
+/** OpenSubsonic or Jellyfin (and YouTube Music in the GitHub build), for the add-server forms. */
 @Composable
 private fun ServerTypePicker(selected: SourceType, onSelect: (SourceType) -> Unit) {
-    val types = listOf(SourceType.SUBSONIC, SourceType.JELLYFIN)
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag("server_type_picker")) {
-        types.forEachIndexed { i, type ->
-            SegmentedButton(
-                selected = type == selected,
-                onClick = { onSelect(type) },
-                shape = SegmentedButtonDefaults.itemShape(i, types.size)
-            ) { Text(type.label) }
-        }
-    }
+    val types = listOfNotNull(
+        SourceType.SUBSONIC,
+        SourceType.JELLYFIN,
+        SourceType.YOUTUBE_MUSIC.takeIf { YouTubeMusic.AVAILABLE }
+    )
+    io.github.roggzuay.ondalune.ui.components.MusicSourcePicker(selected, types, onSelect)
 }
 
 @Composable
@@ -4005,7 +4026,7 @@ fun UserServerInfoModal(
                                 }
                             }
 
-                            val diag = pingDiagnostic
+                            val diag = pingDiagnostic?.takeIf { it.showsWith(activeServer) }
                             if (diag != null) {
                                 Text(
                                     text = "${diag.serverType} • ${diag.latencyMs}ms • ${diag.statusMessage}",
@@ -4223,6 +4244,12 @@ fun ServerOnboardingIntroModal(
 
                         ServerTypePicker(serverType) { serverType = it }
 
+                        if (serverType == SourceType.YOUTUBE_MUSIC) YouTubeMusic.SignInButton { cookies ->
+                            serverName = "YouTube Music"
+                            onConnectServer("YouTube Music", YouTubeMusic.BASE_URL, "youtube", cookies, false, SourceType.YOUTUBE_MUSIC)
+                        }
+
+                        if (serverType != SourceType.YOUTUBE_MUSIC) {
                         OutlinedTextField(
                             value = serverName,
                             onValueChange = { serverName = it },
@@ -4326,6 +4353,7 @@ fun ServerOnboardingIntroModal(
                             Icon(Icons.Filled.CloudDone, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Connect & Sync Server")
+                        }
                         }
                     }
                 }

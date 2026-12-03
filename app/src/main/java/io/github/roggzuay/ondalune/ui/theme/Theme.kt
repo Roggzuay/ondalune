@@ -25,6 +25,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +47,11 @@ import com.materialkolor.dynamiccolor.ColorSpec
  * or `TRANSITION_ANIMATION_SCALE == 0f`) is enabled.
  */
 val LocalReducedMotion = compositionLocalOf { false }
+
+/** Raised while a dark full-screen layer (the launch intro) is up: the bars keep light icons. */
+object DarkFullScreen {
+    val active = kotlinx.coroutines.flow.MutableStateFlow(false)
+}
 
 fun isSystemReducedMotionEnabled(context: Context): Boolean {
     return try {
@@ -290,9 +297,11 @@ fun OndaluneExpressiveTheme(
     }
     val reducedMotion = remember(context) { isSystemReducedMotionEnabled(context) }
 
-    // Status and navigation bar icons follow the app's own light/dark choice, not the phone's.
+    // Status and navigation bar icons follow the app's own light/dark choice, not the phone's,
+    // except while something dark covers the whole screen (the launch intro).
     val view = androidx.compose.ui.platform.LocalView.current
-    val darkIcons = !isDark
+    val darkScreen by DarkFullScreen.active.collectAsState()
+    val darkIcons = !isDark && !darkScreen
     androidx.compose.runtime.SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         androidx.core.view.WindowCompat.getInsetsController(window, view).apply {

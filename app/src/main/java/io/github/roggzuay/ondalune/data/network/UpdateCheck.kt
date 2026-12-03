@@ -3,7 +3,7 @@ package io.github.roggzuay.ondalune.data.network
 /** Where people download it: the release page with the APK and its checksum. */
 const val LATEST_RELEASE_PAGE = "https://github.com/Roggzuay/ondalune/releases/latest"
 
-/** The release's APK, named as the release process uploads it ("Ondalune-1.1.0.apk"). */
+/** The release's APK, named as the release process uploads it: "Ondalune-1.1.0.apk". */
 fun updateApkUrl(version: String) =
     "https://github.com/Roggzuay/ondalune/releases/download/v$version/Ondalune-$version.apk"
 

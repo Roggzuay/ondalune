@@ -27,6 +27,9 @@ import io.github.roggzuay.ondalune.data.model.EqualizerPreset
 import io.github.roggzuay.ondalune.data.model.ReplayGainMode
 import io.github.roggzuay.ondalune.data.model.codecName
 import io.github.roggzuay.ondalune.data.model.isOnDevice
+import io.github.roggzuay.ondalune.data.model.source
+import io.github.roggzuay.ondalune.data.model.SourceType
+import io.github.roggzuay.ondalune.data.model.isFromYouTube
 import io.github.roggzuay.ondalune.data.model.dolbyMime
 import io.github.roggzuay.ondalune.data.model.ReverbPreset
 import io.github.roggzuay.ondalune.data.model.ReverbProcessingMode
@@ -345,7 +348,7 @@ class OndaluneAudioEngine(
      */
     suspend fun cacheAhead(upcoming: List<Pair<SubsonicTrack, SubsonicServerConfig>>, keep: Int) = withContext(Dispatchers.IO) {
         songCacheDir.mkdirs()
-        val wanted = upcoming.filter { (track, server) -> !server.isDemoServer && findOfflineTrackFile(server.id, track.id) == null }
+        val wanted = upcoming.filter { (track, server) -> mayBeSavedAhead(track, server) && findOfflineTrackFile(server.id, track.id) == null }
         fun ready() = wanted.count { (track, server) -> cachedSongFile(server.id, track.id) != null }
         _songsAhead.value = SongsAhead(ready(), wanted.size, active = true)
         try {
@@ -480,6 +483,7 @@ class OndaluneAudioEngine(
                 _isBuffering.value = false
                 _isPlaying.value = false
                 _reverbProcessingMode.value = ReverbProcessingMode.UNSUPPORTED_STREAM_ERROR
+                io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "couldn't start ${track.suffix} from server ${track.serverId}", e)
                 _audioSessionError.value = e.localizedMessage ?: "Audio initialization error"
             }
         }
@@ -694,6 +698,7 @@ class OndaluneAudioEngine(
 
     /** [track] can't play here: say so ([message]) and leave it to the app to move on. */
     private fun reportUnplayable(track: SubsonicTrack, message: String) {
+        io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "unplayable ${track.suffix} from server ${track.serverId}: $message")
         _isBuffering.value = false
         _isPlaying.value = false
         _playingStream.value = null
@@ -848,6 +853,7 @@ class OndaluneAudioEngine(
                 if (isPcmPipelineActive.get()) {
                     _isBuffering.value = false
                     _isPlaying.value = false
+                    io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "decoding stopped", e)
                     _audioSessionError.value = e.localizedMessage ?: "PCM playback error"
                 }
             } finally {
@@ -962,6 +968,7 @@ class OndaluneAudioEngine(
                 _isBuffering.value = false
                 _isPlaying.value = false
                 _reverbProcessingMode.value = ReverbProcessingMode.UNSUPPORTED_STREAM_ERROR
+                io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "stream error $what/$extra")
                 _audioSessionError.value = "Stream error ($what/$extra)"
                 true
             }
@@ -1813,3 +1820,7 @@ private const val CrossfeedLineFrames = 128
 
 /** Songs coming up that are on the phone already ([ready] of [total]); [active] while more are being saved. */
 data class SongsAhead(val ready: Int = 0, val total: Int = 0, val active: Boolean = false)
+
+/** Songs [OndaluneAudioEngine.cacheAhead] may save. YouTube Music songs only ever stream: none is written to the phone. */
+internal fun mayBeSavedAhead(track: SubsonicTrack, server: SubsonicServerConfig): Boolean =
+    !server.isDemoServer && !track.isFromYouTube && server.source != SourceType.YOUTUBE_MUSIC

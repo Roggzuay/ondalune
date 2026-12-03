@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.data.model.LibrarySortOption
 import io.github.roggzuay.ondalune.data.model.LibraryViewMode
 import io.github.roggzuay.ondalune.ui.theme.ArtShape
@@ -73,7 +74,8 @@ class CollectionEntry(
     val onClick: () -> Unit,
     val onPlay: (() -> Unit)? = null,
     val onLongClick: (() -> Unit)? = null,
-    val trailing: (@Composable () -> Unit)? = null
+    val trailing: (@Composable () -> Unit)? = null,
+    val sourceTrack: SubsonicTrack? = null
 )
 
 fun LibraryViewMode.icon(): ImageVector = when (this) {
@@ -129,6 +131,9 @@ private fun EntryArt(entry: CollectionEntry, modifier: Modifier) {
             styleShape = if (entry.round) ArtShape.CIRCLE else null,
             modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }
         )
+        entry.sourceTrack?.let { track ->
+            TrackSourceIndicator(track, Modifier.align(Alignment.BottomStart).padding(3.dp), iconOnly = true)
+        }
         if (selected) SelectedBadge(
             Modifier
                 .padding(2.dp)

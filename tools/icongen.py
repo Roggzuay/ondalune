@@ -1,8 +1,8 @@
-"""Generates Ondalune's adaptive launcher icons: a crescent moon cradling a five-bar waveform.
+"""Generates Ondalune's adaptive launcher icons: the Lunar O, a disc whose opening ends in a wave.
 Writes VectorDrawable layers, adaptive-icon XML, legacy PNG mipmaps (via rsvg-convert) and
 preview PNGs.
 
-usage: python3 tools/icongen.py <res_dir> <out_dir>
+usage: python3 tools/icongen.py <res_dir> <out_dir> [<LauncherIconGeometry.kt>]
 """
 import math
 import os
@@ -14,39 +14,57 @@ os.makedirs(OUT, exist_ok=True)
 
 
 # ---------------------------------------------------------------- geometry (108 x 108 viewport)
-def crescent(cx, cy, R, ix, iy, r):
-    """Outer circle (cx,cy,R) minus inner circle (ix,iy,r), opening towards the inner circle."""
-    dx, dy = ix - cx, iy - cy
-    d = math.hypot(dx, dy)
-    a = (R * R - r * r + d * d) / (2 * d)
-    h = math.sqrt(R * R - a * a)
-    mx, my = cx + a * dx / d, cy + a * dy / d
-    p1 = (mx - h * dy / d, my + h * dx / d)
-    p2 = (mx + h * dy / d, my - h * dx / d)
-    f = lambda p: f"{p[0]:.2f},{p[1]:.2f}"
-    return f"M{f(p1)} A{R},{R} 0 1,1 {f(p2)} A{r},{r} 0 1,0 {f(p1)} Z"
+# The Lunar O: a white disc with an offset dark opening, whose lower edge is a single wave. The
+# opening is a circle touching the disc's edge from inside at the upper right, so the rim thins to
+# a hairline there and the wave's sliver meets it in a point. Drawn once, in units of the disc's
+# radius around its centre (y down), and used for every variant, the monochrome layer and the splash.
+CX = CY = 54.0
+R = 19.5                                  # disc radius; the visible area is 72 across
+TIP_DEG = 31.0                            # where the hairline tip touches the disc's edge
+HOLE_OFFSET = 0.162                       # opening circle's offset towards the tip...
+HOLE_R = 1 - HOLE_OFFSET                  # ...and its radius: it touches the disc from inside
+_hx = HOLE_OFFSET * math.cos(math.radians(TIP_DEG))
+_hy = -HOLE_OFFSET * math.sin(math.radians(TIP_DEG))
+WAVE_START_DEG = 161.0                    # where the wave leaves the opening's circle, lower left
+_a = math.radians(WAVE_START_DEG)
+W0 = (_hx + HOLE_R * math.cos(_a), _hy + HOLE_R * math.sin(_a))
+_tan = (math.sin(_a), -math.cos(_a))      # the circle's direction there, heading down
+WAVE = [
+    ((W0[0] + 0.13 * _tan[0], W0[1] + 0.13 * _tan[1]), (-0.430, 0.408), (-0.276, 0.408)),  # into the lowest point
+    ((0.030, 0.408), (0.550, -0.140), (0.861, -0.109)),    # the rise, ending in the cusp
+    ((0.861, -0.229), (0.866, -0.360), None),              # up the sliver's inner edge to the tip
+]
+# Two vinyl grooves on Moonlight's background, at the reference artwork's spacing, faint enough to
+# read as texture; the outer one stays inside the 66-unit safe zone.
+GROOVE_RADII = (round(R * 1.345, 2), round(R * 1.572, 2))
+GROOVE_STROKE = 0.75
+GROOVE_ALPHA = 0.12
+MOONLIGHT_BG = "#0B0C0F"
+MOONLIGHT_GLYPH = "#F7F5F1"
 
+def _pt(x, y):
+    return f"{CX + x * R:.2f},{CY + y * R:.2f}"
 
-def pill(cx, cy, w, h):
-    """Vertical rounded bar."""
-    r = w / 2
-    top, bottom = cy - h / 2 + r, cy + h / 2 - r
-    return (f"M{cx - r:.2f},{top:.2f} A{r},{r} 0 0,1 {cx + r:.2f},{top:.2f} L{cx + r:.2f},{bottom:.2f} "
-            f"A{r},{r} 0 0,1 {cx - r:.2f},{bottom:.2f} Z")
+def lunar_o():
+    tx, ty = math.cos(math.radians(TIP_DEG)), -math.sin(math.radians(TIP_DEG))
+    disc = f"M{CX - R:.2f},{CY:.2f} A{R:.2f},{R:.2f} 0 1,0 {CX + R:.2f},{CY:.2f} A{R:.2f},{R:.2f} 0 1,0 {CX - R:.2f},{CY:.2f} Z"
+    hr = HOLE_R * R
+    hole = f"M{_pt(tx, ty)} A{hr:.2f},{hr:.2f} 0 0,0 {_pt(*W0)}"
+    for c1, c2, end in WAVE:
+        hole += f" C{_pt(*c1)} {_pt(*c2)} {_pt(*(end or (tx, ty)))}"
+    return disc + " " + hole + " Z"
 
+def ring(r):
+    return f"M{CX - r:.2f},{CY:.2f} A{r:.2f},{r:.2f} 0 1,0 {CX + r:.2f},{CY:.2f} A{r:.2f},{r:.2f} 0 1,0 {CX - r:.2f},{CY:.2f}"
 
-MOON = crescent(51.8, 54.0, 25.9, 61.2, 49.0, 20.9)
-BARS = " ".join(pill(62.6 + (i - 2) * 5.6, 51.5, 3.4, hgt) for i, hgt in enumerate([7.5, 13.0, 20.0, 13.0, 7.5]))
-# Soft waves washing over the lower part of the moon, clipped to it.
-WAVE_1 = "M18,49 C26,59 38,66 52,69.5 C64,72 76,70 88,62 L88,98 L18,98 Z"
-WAVE_2 = "M18,61 C27,71 40,77.5 54,79 C66,80 77,76 88,69 L88,98 L18,98 Z"
+LUNAR_O = lunar_o()
 
-# name: (background stops top->bottom, glyph colour or None for the shaded moon, label)
+# name: (background stops top->bottom, glyph colour, grooves on the background)
 VARIANTS = {
-    "moonlight": (["#1D1D20", "#0B0B0C"], None),
-    "paper": (["#F5F5F3", "#ECECEA"], "#0E0E10"),
-    "slate": (["#CFD0D3", "#C2C3C7"], "#2A2B2F"),
-    "graphite": (["#34353A", "#2A2B2F"], "#A3A4A9"),
+    "moonlight": ([MOONLIGHT_BG, MOONLIGHT_BG], MOONLIGHT_GLYPH, True),
+    "paper": (["#F5F5F3", "#ECECEA"], "#0E0E10", False),
+    "slate": (["#CFD0D3", "#C2C3C7"], "#2A2B2F", False),
+    "graphite": (["#34353A", "#2A2B2F"], "#A3A4A9", False),
 }
 ORDER = ["moonlight", "paper", "slate", "graphite"]
 
@@ -63,10 +81,11 @@ def lin(stops, x1, y1, x2, y2):
             f'android:endX="{x2}" android:endY="{y2}">{items}</gradient></aapt:attr>')
 
 
-def path(d, fill=None, alpha=None, inner=""):
+def path(d, fill=None, alpha=None, inner="", even_odd=False):
     a = f' android:fillAlpha="{alpha}"' if alpha is not None else ""
     fc = f' android:fillColor="{fill}"' if fill else ""
-    return f'  <path android:pathData="{d}"{fc}{a}>{inner}</path>\n'
+    eo = ' android:fillType="evenOdd"' if even_odd else ""
+    return f'  <path android:pathData="{d}"{fc}{a}{eo}>{inner}</path>\n'
 
 
 def write(p, text):
@@ -74,27 +93,20 @@ def write(p, text):
         fh.write(text)
 
 
-def vd_layers(name, bg, glyph):
-    background = HEAD + path("M0,0h108v108h-108z", inner=lin(bg, 0, 0, 0, 108))
-    if glyph is None:
-        # A faint glow behind the moon so it lifts off the black.
-        background += ('  <path android:pathData="M0,0h108v108h-108z"><aapt:attr name="android:fillColor">'
-                       '<gradient android:type="radial" android:centerX="50" android:centerY="50" android:gradientRadius="40">'
-                       '<item android:offset="0" android:color="#1FFFFFFF" /><item android:offset="1" android:color="#00FFFFFF" />'
-                       '</gradient></aapt:attr></path>\n')
+def groove_paths():
+    return "".join(
+        f'  <path android:pathData="{ring(r)}" android:strokeColor="#FFFFFF" '
+        f'android:strokeAlpha="{GROOVE_ALPHA}" android:strokeWidth="{GROOVE_STROKE}" />\n'
+        for r in GROOVE_RADII
+    )
+
+def vd_layers(name, bg, glyph, grooves):
+    background = HEAD
+    background += path("M0,0h108v108h-108z", bg[0]) if bg[0] == bg[1] else path("M0,0h108v108h-108z", inner=lin(bg, 0, 0, 0, 108))
+    if grooves:
+        background += groove_paths()
     write(f"{RES}/drawable/ic_launcher_bg_{name}.xml", background + "</vector>\n")
-
-    fg = HEAD
-    if glyph is None:
-        fg += path(MOON, inner=lin(["#FFFFFF", "#F1F1F4"], 30, 30, 60, 80))
-        fg += (f'  <group>\n    <clip-path android:pathData="{MOON}" />\n'
-               f'  {path(WAVE_1, inner=lin(["#DEDEE3", "#C9C9CF"], 20, 55, 80, 80))}'
-               f'  {path(WAVE_2, inner=lin(["#B8B8BF", "#9C9CA4"], 20, 65, 80, 90))}  </group>\n')
-        fg += path(BARS, inner=lin(["#FFFFFF", "#E6E6EA"], 60, 40, 60, 62))
-    else:
-        fg += path(MOON, glyph) + path(BARS, glyph)
-    write(f"{RES}/drawable/ic_launcher_fg_{name}.xml", fg + "</vector>\n")
-
+    write(f"{RES}/drawable/ic_launcher_fg_{name}.xml", HEAD + path(LUNAR_O, glyph, even_odd=True) + "</vector>\n")
 
 def adaptive(name, mip):
     s = ('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
@@ -104,42 +116,39 @@ def adaptive(name, mip):
     write(f"{RES}/mipmap-anydpi-v26/{mip}.xml", s)
     write(f"{RES}/mipmap-anydpi-v26/{mip}_round.xml", s)
 
-
 # ---------------------------------------------------------------- SVG (legacy PNGs + previews)
-def svg_body(bg, glyph):
-    def g(gid, stops, x1, y1, x2, y2):
-        st = "".join(f'<stop offset="{i / (len(stops) - 1):.2f}" stop-color="{c}"/>' for i, c in enumerate(stops))
-        return f'<linearGradient id="{gid}" gradientUnits="userSpaceOnUse" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">{st}</linearGradient>'
-    defs = g("bg", bg, 0, 0, 0, 108)
+def svg_body(bg, glyph, grooves):
+    st = "".join(f'<stop offset="{i / (len(bg) - 1):.2f}" stop-color="{c}"/>' for i, c in enumerate(bg))
+    defs = f'<linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="108">{st}</linearGradient>'
     body = '<rect width="108" height="108" fill="url(#bg)"/>'
-    if glyph is None:
-        defs += ('<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="50" cy="50" r="40">'
-                 '<stop offset="0" stop-color="#fff" stop-opacity="0.12"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>')
-        defs += g("moon", ["#FFFFFF", "#F1F1F4"], 30, 30, 60, 80) + g("w1", ["#DEDEE3", "#C9C9CF"], 20, 55, 80, 80)
-        defs += g("w2", ["#B8B8BF", "#9C9CA4"], 20, 65, 80, 90) + g("bars", ["#FFFFFF", "#E6E6EA"], 60, 40, 60, 62)
-        defs += f'<clipPath id="moonclip"><path d="{MOON}"/></clipPath>'
-        body += '<rect width="108" height="108" fill="url(#glow)"/>'
-        body += f'<path d="{MOON}" fill="url(#moon)"/>'
-        body += f'<g clip-path="url(#moonclip)"><path d="{WAVE_1}" fill="url(#w1)"/><path d="{WAVE_2}" fill="url(#w2)"/></g>'
-        body += f'<path d="{BARS}" fill="url(#bars)"/>'
-    else:
-        body += f'<path d="{MOON}" fill="{glyph}"/><path d="{BARS}" fill="{glyph}"/>'
+    if grooves:
+        body += "".join(f'<path d="{ring(r)}" fill="none" stroke="#FFFFFF" stroke-opacity="{GROOVE_ALPHA}" stroke-width="{GROOVE_STROKE}"/>' for r in GROOVE_RADII)
+    body += f'<path d="{LUNAR_O}" fill="{glyph}" fill-rule="evenodd"/>'
     return defs, body
 
+def squircle(cx=54, cy=54, r=36, n=5.0, steps=96):
+    """One UI-style superellipse, for checking the grooves under a squircle mask."""
+    pts = []
+    for i in range(steps):
+        t = 2 * math.pi * i / steps
+        c, s_ = math.cos(t), math.sin(t)
+        pts.append(f"{cx + r * math.copysign(abs(c) ** (2 / n), c):.2f},{cy + r * math.copysign(abs(s_) ** (2 / n), s_):.2f}")
+    return "M" + " L".join(pts) + " Z"
 
 def svg_doc(defs, body, clip):
-    c = '<circle cx="54" cy="54" r="36"/>' if clip == "round" else '<rect x="18" y="18" width="72" height="72" rx="16"/>'
+    c = {"round": '<circle cx="54" cy="54" r="36"/>',
+         "square": '<rect x="18" y="18" width="72" height="72" rx="16"/>',
+         "squircle": f'<path d="{squircle()}"/>'}[clip]
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><defs>{defs}<clipPath id="c">{c}</clipPath></defs>'
             f'<g clip-path="url(#c)">{body}</g></svg>')
 
-
-write(f"{RES}/drawable/ic_launcher_monochrome.xml", HEAD + path(MOON, "#FFFFFF") + path(BARS, "#FFFFFF") + "</vector>\n")
+write(f"{RES}/drawable/ic_launcher_monochrome.xml", HEAD + path(LUNAR_O, "#FFFFFF", even_odd=True) + "</vector>\n")
 
 DENS = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 for name in ORDER:
-    bg, glyph = VARIANTS[name]
-    vd_layers(name, bg, glyph)
-    defs, body = svg_body(bg, glyph)
+    bg, glyph, grooves = VARIANTS[name]
+    vd_layers(name, bg, glyph, grooves)
+    defs, body = svg_body(bg, glyph, grooves)
     mip = "ic_launcher" if name == "moonlight" else f"ic_launcher_{name}"
     adaptive(name, mip)
     for clip, suffix in (("square", ""), ("round", "_round")):
@@ -147,9 +156,30 @@ for name in ORDER:
         write(sp, svg_doc(defs, body, clip))
         for dname, px in DENS.items():
             subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), sp, "-o", f"{RES}/mipmap-{dname}/{mip}{suffix}.png"], check=True)
+    write(f"{OUT}/{name}_squircle.svg", svg_doc(defs, body, "squircle"))
     subprocess.run(["rsvg-convert", "-w", "256", "-h", "256", f"{OUT}/{name}.svg", "-o", f"{OUT}/{name}.png"], check=True)
 # Full-bleed 512px store icon (no mask) for the README and store metadata.
 d, b = svg_body(*VARIANTS["moonlight"])
 write(f"{OUT}/store_icon.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><defs>{d}</defs>{b}</svg>')
 subprocess.run(["rsvg-convert", "-w", "512", "-h", "512", f"{OUT}/store_icon.svg", "-o", f"{OUT}/store_icon.png"], check=True)
+
+# The launch intro draws its rings where the grooves are: one source for both.
+KOTLIN = sys.argv[3] if len(sys.argv) > 3 else None
+if KOTLIN:
+    write(KOTLIN, f"""package io.github.roggzuay.ondalune.ui.components
+
+// Generated by tools/icongen.py. Do not edit: change the script and run it again.
+
+/** The Moonlight launcher icon's geometry, in its 108-unit adaptive-icon viewport. */
+object LauncherIconGeometry {{
+    const val VIEWPORT = 108f
+    const val DISC_RADIUS = {R}f
+    const val INNER_GROOVE_RADIUS = {GROOVE_RADII[0]}f
+    const val OUTER_GROOVE_RADIUS = {GROOVE_RADII[1]}f
+    const val GROOVE_STROKE = {GROOVE_STROKE}f
+    const val GROOVE_ALPHA = {GROOVE_ALPHA}f
+    const val BACKGROUND = 0xFF{MOONLIGHT_BG[1:]}
+    const val GLYPH = 0xFF{MOONLIGHT_GLYPH[1:]}
+}}
+""")
 print("ok")

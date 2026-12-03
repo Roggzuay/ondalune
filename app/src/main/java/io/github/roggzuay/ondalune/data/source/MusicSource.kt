@@ -56,6 +56,18 @@ interface MusicSource {
 
     /** Deletes a server playlist the user owns; false when the server refused. */
     suspend fun deletePlaylist(server: SubsonicServerConfig, playlistId: String): Boolean = false
+
+    /**
+     * Album ids in the source's own order, for Home's shelves: [type] is `newest` (date added),
+     * `recent` (last played) or `frequent` (play count). Null when the source has no such order.
+     */
+    suspend fun albumOrder(server: SubsonicServerConfig, type: String): List<String>? = null
+
+    /**
+     * Songs in the source's whole catalogue matching [query], not just the library: what search
+     * offers beyond your own music. Null when the source has no catalogue or couldn't answer.
+     */
+    suspend fun searchCatalog(server: SubsonicServerConfig, query: String): List<SubsonicTrack>? = null
 }
 
 /** A Navidrome or other OpenSubsonic server. */
@@ -85,6 +97,9 @@ class OpenSubsonicSource(private val client: OpenSubsonicClient) : MusicSource {
     override suspend fun artistInfo(server: SubsonicServerConfig, artistId: String) = client.fetchArtistInfo2(server, artistId)
 
     override suspend fun playlists(server: SubsonicServerConfig) = client.fetchPlaylists(server)
+
+    override suspend fun albumOrder(server: SubsonicServerConfig, type: String) =
+        client.fetchAlbumListIds(server, type, size = 500)
 
     override suspend fun playlistSongs(server: SubsonicServerConfig, playlistId: String) =
         client.fetchPlaylistSongs(server, playlistId)
@@ -135,5 +150,6 @@ object MusicSources {
         SourceType.LOCAL -> LocalMusicSource(context.applicationContext, ::parseLrc)
         SourceType.JELLYFIN -> JellyfinSource(jellyfin(context))
         SourceType.SUBSONIC -> OpenSubsonicSource(client)
+        SourceType.YOUTUBE_MUSIC -> io.github.roggzuay.ondalune.ytm.YouTubeMusic.source(context)
     }
 }

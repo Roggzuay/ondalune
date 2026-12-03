@@ -7,6 +7,11 @@ import kotlinx.coroutines.withContext
 import io.github.roggzuay.ondalune.ui.components.LocalMotionArtwork
 import io.github.roggzuay.ondalune.ui.components.MotionArtworkUi
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.positionInWindow
+import io.github.roggzuay.ondalune.ui.components.LauncherIconGeometry
 import io.github.roggzuay.ondalune.ui.theme.buildOndaluneColorScheme
 import io.github.roggzuay.ondalune.ui.theme.LocalSongScheme
 import io.github.roggzuay.ondalune.data.model.AppColorSource
@@ -14,6 +19,7 @@ import io.github.roggzuay.ondalune.data.model.AppThemeMode
 import androidx.compose.foundation.isSystemInDarkTheme
 import io.github.roggzuay.ondalune.data.model.ArtworkShapeMode
 import io.github.roggzuay.ondalune.data.model.isOnDevice
+import io.github.roggzuay.ondalune.data.model.canDownload
 import io.github.roggzuay.ondalune.data.model.streamQuality
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -119,6 +125,10 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import io.github.roggzuay.ondalune.ui.components.LocalTrackSources
+import io.github.roggzuay.ondalune.ui.components.LibrarySourceFilterPills
+import io.github.roggzuay.ondalune.ui.components.TrackSourceInfo
+import io.github.roggzuay.ondalune.data.model.source
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -174,6 +184,7 @@ import io.github.roggzuay.ondalune.ui.viewmodel.HomeShelfKind
 import io.github.roggzuay.ondalune.ui.viewmodel.OndaluneViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -182,20 +193,45 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Box
 import io.github.roggzuay.ondalune.data.model.SourceType
-import io.github.roggzuay.ondalune.data.model.source
 import io.github.roggzuay.ondalune.data.model.RepeatMode
 import io.github.roggzuay.ondalune.data.model.SoundProfileScope
 
 /**
- * Process-scoped tracker ensuring the Ondalune Animated Launch Intro runs at most once per cold
- * process start and never repeats on `onResume` or configuration changes.
+ * Process-scoped state of the launch intro: it plays at most once per cold process, only for a
+ * start from the app icon, and never on `onResume` or a configuration change.
  */
 object OndaluneLaunchIntroTracker {
     @Volatile
     private var hasShownInProcess: Boolean = false
 
-    /** Set once the system splash (Android 12+) has faded; the intro holds its first frame until then. */
+    /** Set once the system splash (Android 12+) is gone; the intro holds its first frame until then. */
     val splashGone = MutableStateFlow(android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S)
+
+    /** Set when the system splash starts to leave: there is a splash, and it is about to go. */
+    val splashExiting = MutableStateFlow(false)
+
+    /** Where the system splash drew the icon, in window pixels; null with no splash to match. */
+    val splashIcon = MutableStateFlow<android.graphics.RectF?>(null)
+
+    /** True while the intro is on screen. */
+    val playing = MutableStateFlow(false)
+
+    /**
+     * True when this start came from a notification, a widget, a file or a link: nothing goes on
+     * top of what it asked for (no intro, release pages or crash question). Those wait for an
+     * open from the app icon.
+     */
+    val straightToDestination = MutableStateFlow(false)
+
+    fun onRoute(route: io.github.roggzuay.ondalune.LaunchRoute) {
+        val straight = route == io.github.roggzuay.ondalune.LaunchRoute.STRAIGHT
+        straightToDestination.value = straight
+        if (straight) {
+            hasShownInProcess = true
+            playing.value = false
+            splashGone.value = true
+        }
+    }
 
     fun shouldPlayIntroOnColdStart(reducedMotion: Boolean): Boolean {
         if (reducedMotion) {
@@ -204,17 +240,27 @@ object OndaluneLaunchIntroTracker {
         }
         if (hasShownInProcess) return false
         hasShownInProcess = true
+        playing.value = true
         return true
     }
 
+    /** Whether the splash should hand over to the intro rather than just go. */
+    fun introPending(): Boolean = playing.value
+
     fun markCompleted() {
         hasShownInProcess = true
+        playing.value = false
     }
 
     fun hasCompletedInProcess(): Boolean = hasShownInProcess
 
     fun resetForTesting() {
         hasShownInProcess = false
+        playing.value = false
+        straightToDestination.value = false
+        splashIcon.value = null
+        splashExiting.value = false
+        splashGone.value = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
     }
 }
 
@@ -241,6 +287,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     val librarySortOption by viewModel.librarySortOption.collectAsStateWithLifecycle()
     val favouritesFilterTab by viewModel.favouritesFilterTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val catalogResults by viewModel.catalogResults.collectAsStateWithLifecycle()
     val lyricHits by viewModel.lyricResults.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.items.collectAsStateWithLifecycle()
 
@@ -283,6 +330,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     val isAppIconSettingsOpen by viewModel.isAppIconSettingsOpen.collectAsStateWithLifecycle()
     val showServerOnboarding by viewModel.showServerOnboarding.collectAsStateWithLifecycle()
     val whatsNew by viewModel.updates.whatsNew.collectAsStateWithLifecycle()
+    // Opened from a notification, file or link: nothing goes on top of what was asked for.
+    val straightToDestination by OndaluneLaunchIntroTracker.straightToDestination.collectAsStateWithLifecycle()
+    // Release pages and other intros wait for the launch intro to finish.
+    val introPlaying by OndaluneLaunchIntroTracker.playing.collectAsStateWithLifecycle()
     val showSpeedResetHint by viewModel.sound.showSpeedResetHint.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.updates.availableUpdate.collectAsStateWithLifecycle()
     val updateInstall by viewModel.updates.updateInstall.collectAsStateWithLifecycle()
@@ -399,6 +450,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     val playingFromPlaylist by viewModel.playingFromPlaylist.collectAsStateWithLifecycle()
     var homePullProgress by remember { mutableFloatStateOf(0f) }
     val libraryFilters by viewModel.libraryFilters.collectAsStateWithLifecycle()
+    val librarySources by viewModel.librarySources.collectAsStateWithLifecycle()
+    val collectionSourceFilters: @Composable () -> Unit = {
+        LibrarySourceFilterPills(librarySources, libraryFilters, viewModel::setLibraryFilters)
+    }
     val allServerTracks by viewModel.allServerTracks.collectAsStateWithLifecycle()
     var filterSheetOpen by remember { mutableStateOf(false) }
     val trackSelection = remember { TrackSelection() }
@@ -606,6 +661,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { viewModel.motionArtwork.measure() } }
     val motionArtwork = remember(viewModel) { MotionArtworkUi(viewModel.motionArtwork, motionSettings) }
     CompositionLocalProvider(
+        LocalTrackSources provides remember(servers) { servers.associate { it.id to TrackSourceInfo(it.name, it.source) } },
         LocalMotionArtwork provides motionArtwork,
         LocalHapticFeedbackManager provides hapticManager,
         LocalTrackActions provides trackActions,
@@ -876,6 +932,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                         matchedGenres = genres,
                                         matchedFolders = folders,
                                         lyricHits = lyricHits,
+                                        catalogTracks = catalogResults,
                                         currentTrackId = currentTrack?.id,
                                         isPlaying = isPlaying,
                                         selectedAlbumId = selectedAlbumId,
@@ -963,6 +1020,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
                                     PrimaryDestination.LIBRARY -> {
                                         LibraryCollectionScreen(
+                                            sourceFilters = collectionSourceFilters,
                                             serverName = activeServer.name,
                                             partialAlbums = if (libraryFilters.downloadedOnly) offlineSummary.partialAlbums else emptyMap(),
                                             albums = albums,
@@ -1012,6 +1070,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                     PrimaryDestination.ARTISTS -> {
                                         val artistsKey = LibraryFilterTab.ARTISTS.name
                                         LibraryCollectionScreen(
+                                            sourceFilters = collectionSourceFilters,
                                             serverName = activeServer.name,
                                             partialAlbums = if (libraryFilters.downloadedOnly) offlineSummary.partialAlbums else emptyMap(),
                                             albums = albums,
@@ -1059,6 +1118,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
                                     PrimaryDestination.PLAYLISTS -> {
                                         PlaylistsCollectionScreen(
+                                            sourceFilters = collectionSourceFilters,
                                             playlists = playlists,
                                             tracks = tracks,
                                             currentTrackId = currentTrack?.id,
@@ -1080,6 +1140,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
                                     PrimaryDestination.FAVOURITES -> {
                                         FavouritesCollectionScreen(
+                                            sourceFilters = collectionSourceFilters,
                                             tracks = tracks,
                                             albums = albums,
                                             activeFilter = favouritesFilterTab,
@@ -1323,7 +1384,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                 onChooseLyrics = viewModel.lyrics::chooseLyrics,
                                 onUseServerLyrics = viewModel.lyrics::useServerLyrics,
                                 onRestoreLyrics = viewModel.lyrics::restorePreviousLyrics,
-                                download = if (activeTrack.isOnDevice) null else remember(activeTrack.id, downloadsMap[activeTrack.id]) {
+                                download = if (!activeTrack.canDownload) null else remember(activeTrack.id, downloadsMap[activeTrack.id]) {
                                     PlayerDownload(
                                         state = downloadsMap[activeTrack.id],
                                         onDownload = { viewModel.downloadTrackForOffline(activeTrack) },
@@ -1597,6 +1658,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                 if (filterSheetOpen) {
                     LibraryFilterSheet(
                         filters = libraryFilters,
+                        sources = librarySources,
                         offline = offlineSummary,
                         serverName = activeServer.name,
                         trackCount = allServerTracks.size,
@@ -1606,10 +1668,6 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                         onSwitchServer = {
                             filterSheetOpen = false
                             viewModel.setUserServerSheetOpen(true)
-                        },
-                        onOpenSettings = {
-                            filterSheetOpen = false
-                            viewModel.selectDestination(PrimaryDestination.SETTINGS)
                         },
                         onOpenDownloads = {
                             filterSheetOpen = false
@@ -1677,13 +1735,21 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                 }
 
                 // First launch after a major/minor update (1.1, 2.0): what changed.
-                whatsNew?.takeIf { !showServerOnboarding }?.let { notes ->
-                    WhatsNewDialog(notes, onDismiss = viewModel.updates::dismissWhatsNew)
+                // A release with pages (2.2) gets them full screen; any other gets the dialog.
+                // Left unseen when skipped for a notification or file, so it waits for the next open.
+                whatsNew?.takeIf { !showServerOnboarding && !straightToDestination && !introPlaying }?.let { notes ->
+                    val pages = io.github.roggzuay.ondalune.ui.components.releaseIntroPages(notes.version)
+                    val youTubeSignIn by viewModel.youTubeSignIn.collectAsStateWithLifecycle()
+                    if (pages != null) ReleaseIntro(
+                        notes.version, pages, onDone = viewModel.updates::dismissWhatsNew,
+                        youTube = youTubeSignIn, onYouTubeSignIn = viewModel::signInToYouTubeMusic
+                    )
+                    else WhatsNewDialog(notes, onDismiss = viewModel.updates::dismissWhatsNew)
                 }
 
                 // Once the library has mixes, and after setup and any "What's new".
                 val homeIntroSeen by viewModel.homeIntroSeen.collectAsStateWithLifecycle()
-                val introsClear = !showServerOnboarding && whatsNew == null && !isPlayerExpanded
+                val introsClear = !showServerOnboarding && whatsNew == null && !isPlayerExpanded && !introPlaying
                 if (!homeIntroSeen && introsClear && homeShelves.mixes.isNotEmpty()) {
                     HomeIntro(
                         mixes = homeShelves.mixes,
@@ -1792,17 +1858,31 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
                 // Process-Once Animated Launch Introduction Overlay (Distinct from Server Onboarding)
                 val reducedMotion = LocalReducedMotion.current
-                var showLaunchIntro by remember {
-                    mutableStateOf(OndaluneLaunchIntroTracker.shouldPlayIntroOnColdStart(reducedMotion))
+                remember { OndaluneLaunchIntroTracker.shouldPlayIntroOnColdStart(reducedMotion) }
+                // Ends early, too, when a notification is tapped while it plays.
+                val showLaunchIntro by OndaluneLaunchIntroTracker.playing.collectAsStateWithLifecycle()
+                // A crash last time: asked once the intro is out of the way.
+                val shellContext = androidx.compose.ui.platform.LocalContext.current
+                var pendingCrash by remember {
+                    mutableStateOf(io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.pendingCrash(shellContext) != null)
                 }
-                if (showLaunchIntro) {
-                    OndaluneAnimatedLaunchIntroOverlay(
-                        variant = customizationSettings.appIconVariant,
-                        onFinished = {
-                            OndaluneLaunchIntroTracker.markCompleted()
-                            showLaunchIntro = false
+                var crashReportOpen by remember { mutableStateOf(false) }
+                // After the launch intro and any release pages, never on top of them.
+                if (pendingCrash && !showLaunchIntro && whatsNew == null && !straightToDestination) {
+                    io.github.roggzuay.ondalune.ui.components.CrashReportPrompt(
+                        onReport = { pendingCrash = false; crashReportOpen = true },
+                        onDismiss = {
+                            pendingCrash = false
+                            io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.dismissCrash(shellContext)
                         }
                     )
+                }
+                if (crashReportOpen) io.github.roggzuay.ondalune.ui.components.ReportProblemSheet(
+                    onDismiss = { crashReportOpen = false },
+                    afterCrash = true
+                )
+                if (showLaunchIntro) {
+                    OndaluneAnimatedLaunchIntroOverlay(onFinished = OndaluneLaunchIntroTracker::markCompleted)
                 }
             }
         }
@@ -1810,143 +1890,154 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     }
 }
 
+/** One launch ring, in the icon's 108-unit viewport: radius, stroke width and opacity. */
+internal data class LaunchRing(val radius: Float, val stroke: Float, val alpha: Float)
+
 /**
- * Launch intro, played once per cold start and always to the end (~2 s): the icon tile springs
- * in while its background slides into place, the moon and waveform pop onto it, rings ripple out,
- * the wordmark rises letter by letter, then everything lifts away. It starts on the splash
- * colour so the system splash dissolves straight into it.
+ * Ring [index] (0 inner, 1 outer) at progress [t]. At 0 it is exactly the icon's groove, so the
+ * first moving frame lines up with the still splash; it then travels [travel] units outward,
+ * brightens a little and fades to nothing at 1.
+ */
+internal fun launchRing(index: Int, t: Float, travel: Float): LaunchRing {
+    val p = t.coerceIn(0f, 1f)
+    val start = if (index == 0) LauncherIconGeometry.INNER_GROOVE_RADIUS else LauncherIconGeometry.OUTER_GROOVE_RADIUS
+    val swell = 1f + 1.5f * kotlin.math.sin(Math.PI.toFloat() * p)
+    return LaunchRing(
+        radius = start + travel * p,
+        stroke = LauncherIconGeometry.GROOVE_STROKE,
+        alpha = LauncherIconGeometry.GROOVE_ALPHA * swell * (1f - p)
+    )
+}
+
+/**
+ * Android 12+'s splash icon view is 160dp and shows the adaptive icon's visible middle: 72 of
+ * its 108 units. The splash centres it in the window.
+ */
+private val SplashIconViewSize = 160.dp
+private const val SPLASH_ICON_VIEW_UNITS = 72f
+
+/**
+ * How long the intro waits for word of a splash. None by then means there isn't one (some
+ * launchers, test runners), and the intro steps aside at once instead of holding the app back.
+ */
+private const val SPLASH_CALLBACK_WAIT_MS = 900L
+
+/** A splash that has started to leave is gone well within this; past it the intro plays anyway. */
+private const val SPLASH_EXIT_WAIT_MS = 1_500L
+
+/**
+ * Launch intro, once per cold start from the app icon (~1.1 s). Its first frame is the splash:
+ * the Lunar O and its two grooves at the same centre and scale on the same colour. The grooves
+ * then expand and fade once as rings, the wordmark fades in whole, and the intro fades to reveal
+ * the app.
  */
 @Composable
-fun OndaluneAnimatedLaunchIntroOverlay(
-    variant: AppIconVariant,
-    onFinished: () -> Unit
-) {
-    // The system splash leaves the moon at the centre of the screen, a little larger than the
-    // emblem draws it, so the intro starts there and then settles, rises and gains its tile.
-    val settle = remember { Animatable(0f) }
-    val rise = remember { Animatable(0f) }
-    val waves = remember { Animatable(-1f) }
+fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
     val rings = remember { Animatable(0f) }
     val word = remember { Animatable(0f) }
     val exit = remember { Animatable(0f) }
-    val accent = remember(variant) { parseHexColor(variant.accentHex) }
-    val brandName = "Ondalune"
-    val restLift = 60.dp
+    val splashIcon by OndaluneLaunchIntroTracker.splashIcon.collectAsStateWithLifecycle()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val background = androidx.compose.ui.res.colorResource(io.github.roggzuay.ondalune.R.color.splash_background)
+    val glyph = Color(LauncherIconGeometry.GLYPH)
+    val lunarO = androidx.compose.ui.res.painterResource(io.github.roggzuay.ondalune.R.drawable.ic_launcher_fg_moonlight)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    // Light bar icons while the dark intro shows; the theme's own choice comes back after.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        io.github.roggzuay.ondalune.ui.theme.DarkFullScreen.active.value = true
+        onDispose {
+            io.github.roggzuay.ondalune.ui.theme.DarkFullScreen.active.value = false
+            // Taken off screen early (a rotation, a notification): it does not start again.
+            onFinished()
+        }
+    }
+
+    androidx.activity.compose.BackHandler {}
 
     LaunchedEffect(Unit) {
-        // Start the clock only once frames are actually being drawn, so a busy cold start
-        // can't skip the opening of the animation.
+        // Start the clock only once frames are being drawn, so a busy cold start can't skip it.
         repeat(2) { withFrameNanos { } }
-        // The splash covers this overlay until it fades: start once it's gone, so its moon
-        // hands over to ours in place. Without a splash (opened from a notification) the
-        // listener never runs, hence the cap.
-        withTimeoutOrNull(1_200L) { OndaluneLaunchIntroTracker.splashGone.first { it } }
+        // The splash covers this until it has gone. With no splash at all, nothing to hand over:
+        // the intro gets out of the way rather than stand between the user and the app.
+        if (!OndaluneLaunchIntroTracker.splashGone.value) {
+            val splash = withTimeoutOrNull(SPLASH_CALLBACK_WAIT_MS) {
+                combine(OndaluneLaunchIntroTracker.splashExiting, OndaluneLaunchIntroTracker.splashGone) { leaving, gone -> leaving || gone }
+                    .first { it }
+            }
+            if (splash == null) {
+                exit.animateTo(1f, tween(150))
+                onFinished()
+                return@LaunchedEffect
+            }
+            withTimeoutOrNull(SPLASH_EXIT_WAIT_MS) { OndaluneLaunchIntroTracker.splashGone.first { it } }
+        }
         coroutineScope {
-            launch { settle.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow)) }
-            launch { waves.animateTo(0f, tween(900, easing = FastOutSlowInEasing)) }
+            launch { rings.animateTo(1f, tween(760, easing = LinearOutSlowInEasing)) }
             launch {
-                delay(300L)
-                rise.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
-            }
-            launch {
-                delay(420L)
-                rings.animateTo(1f, tween(1100, easing = LinearOutSlowInEasing))
-            }
-            launch {
-                delay(560L)
-                word.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+                delay(200L)
+                word.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
             }
         }
-        delay(380L)
-        exit.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        delay(140L)
+        exit.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
         onFinished()
     }
 
-    BoxWithConstraints(
+    // The splash's icon view in this overlay's coordinates: where Android reported it, else
+    // where it puts it (the window's centre), so even the very first frame lines up.
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val iconViewSide = splashIcon?.let { minOf(it.width(), it.height()) } ?: with(density) { SplashIconViewSize.toPx() }
+    val iconCenter = splashIcon?.let { Offset(it.centerX() - origin.x, it.centerY() - origin.y) }
+        ?: Offset(window.width / 2f - origin.x, window.height / 2f - origin.y)
+    val unit = iconViewSide / SPLASH_ICON_VIEW_UNITS
+    val iconSide = unit * LauncherIconGeometry.VIEWPORT
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            // Full window, so this is (0, 0) in practice; measured in case a parent ever pads it.
+            .onGloballyPositioned { origin = it.positionInWindow() }
             .graphicsLayer { alpha = 1f - exit.value }
-            .background(Color(0xFF0B0B0C))
-            .testTag("ondalune_launch_intro_overlay"),
-        contentAlignment = Alignment.Center
+            .background(background)
+            // About a second long: nothing underneath takes a tap or Back meanwhile.
+            .pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+            }
+            .testTag("ondalune_launch_intro_overlay")
     ) {
-        val textTop = maxHeight / 2 - restLift + 64.dp + 22.dp
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f - rise.value * restLift.toPx()
-            val unit = minOf(size.width, size.height)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(accent.copy(alpha = 0.32f * settle.value.coerceIn(0f, 1f)), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = unit * 0.7f
-                ),
-                radius = unit * 0.7f,
-                center = Offset(cx, cy)
-            )
-            // Two ripples leaving the icon, like sound from a speaker.
+            // Far enough for the outer ring to reach most of the way to the screen's short edge.
+            val travel = (minOf(size.width, size.height) * 0.46f / unit - LauncherIconGeometry.OUTER_GROOVE_RADIUS)
+                .coerceAtLeast(8f)
             for (i in 0..1) {
-                val t = (rings.value - i * 0.28f).coerceIn(0f, 1f)
-                if (t > 0f) drawCircle(
-                    color = accent.copy(alpha = 0.45f * (1f - t)),
-                    radius = unit * (0.16f + 0.34f * t),
-                    center = Offset(cx, cy),
-                    style = Stroke(width = (3.dp.toPx() * (1f - t)).coerceAtLeast(0.5f))
+                val ring = launchRing(i, rings.value, travel)
+                if (ring.alpha > 0f) drawCircle(
+                    color = glyph.copy(alpha = ring.alpha),
+                    radius = ring.radius * unit,
+                    center = iconCenter,
+                    style = Stroke(width = ring.stroke * unit)
                 )
             }
-        }
-
-        val exitLift = Modifier.graphicsLayer {
-            val lift = exit.value
-            translationY = -lift * 24.dp.toPx()
-            scaleX = 1f + lift * 0.06f
-            scaleY = scaleX
-        }
-        OndaluneBrandEmblem(
-            size = 128.dp,
-            variant = variant,
-            frameShape = AppIconPreviewFrameShape.SQUIRCLE,
-            backgroundShift = waves.value,
-            backgroundAlpha = settle.value.coerceIn(0f, 1f),
-            modifier = exitLift.graphicsLayer {
-                val scale = 1.12f - 0.12f * settle.value
-                scaleX = scale
-                scaleY = scale
-                translationY = -rise.value * restLift.toPx()
+            // The same vector the launcher and splash draw, over the same 108-unit box.
+            translate(iconCenter.x - iconSide / 2f, iconCenter.y - iconSide / 2f) {
+                with(lunarO) { draw(androidx.compose.ui.geometry.Size(iconSide, iconSide)) }
             }
-        )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        }
+        Text(
+            text = "Ondalune",
+            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Medium, letterSpacing = 3.sp),
+            color = glyph,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = textTop)
-                .then(exitLift)
-        ) {
-            Row {
-                brandName.forEachIndexed { i, ch ->
-                    val local = (word.value * (brandName.length + 3) - i).coerceIn(0f, 1f)
-                    Text(
-                        text = ch.toString(),
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 3.sp
-                        ),
-                        color = Color(0xFFEDEDF0),
-                        modifier = Modifier.graphicsLayer {
-                            alpha = local
-                            translationY = (1f - local) * 14.dp.toPx()
-                        }
+                .offset {
+                    androidx.compose.ui.unit.IntOffset(
+                        0,
+                        (iconCenter.y + LauncherIconGeometry.DISC_RADIUS * unit + 36.dp.toPx()).toInt()
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Your music, by moonlight",
-                style = MaterialTheme.typography.labelLarge,
-                color = Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.graphicsLayer { alpha = ((word.value - 0.55f) / 0.45f).coerceIn(0f, 1f) }
-            )
-        }
+                .graphicsLayer { alpha = word.value }
+        )
     }
 }
 

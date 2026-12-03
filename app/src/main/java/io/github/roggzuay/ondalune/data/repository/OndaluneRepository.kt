@@ -75,10 +75,15 @@ class OndaluneRepository(
             return seededServer
         }
         // This phone's music is never the active library; it joins whichever server is.
-        val active = dao.getActiveServer()?.takeUnless { it.isLocalSource }
+        val found = dao.getActiveServer()?.takeUnless { it.isLocalSource }
             ?: existingServers.first { !it.isLocalSource }.also {
             dao.setActiveServer(it.id)
         }
+        // In the 2.2.0 test builds tapping YouTube Music in Settings put it in place of the server, which
+        // dropped the server's songs from the library. Put the server back; YouTube Music joins it.
+        val active = if (joinsAServer(found, existingServers)) {
+            existingServers.first(::isServer).also { dao.setActiveServer(it.id) }
+        } else found
         val existingTracks = dao.getTracksForServerOnce(active.id)
         if (active.isDemoServer && existingTracks.isEmpty()) {
             dao.insertTracks(DemoSubsonicCatalog.seedTracks(active.id))
@@ -106,9 +111,17 @@ class OndaluneRepository(
             server.copy(passwordOrToken = login.token, remoteUserId = login.userId)
         } else server
         val diag = sourceFor(server).ping(server)
+        // A server that refused the sign-in isn't kept: it would sit in the list, failing.
+        if (!diag.success && !server.isDemoServer) return server.copy(id = 0) to diag
+        val existing = dao.getAllServersOnce()
+        val id = if (server.id != 0L) server.id else existing.firstOrNull { sameServer(it, server) }?.id ?: 0L
+        // YouTube Music joins the server in use rather than replacing it (see [companionSources]);
+        // it is the one in use only when there is no other.
+        val activate = !joinsAServer(server, existing)
         val updated = OndaluneCredentialSecurity.encryptServerConfig(
             server.copy(
-                isActive = true,
+                id = id,
+                isActive = activate,
                 serverSoftware = if (diag.serverType.isNotBlank()) diag.serverType else server.serverSoftware,
                 extensionsCsv = if (diag.openSubsonicExtensions.isNotEmpty()) {
                     diag.openSubsonicExtensions.joinToString(",")
@@ -124,7 +137,7 @@ class OndaluneRepository(
             dao.updateServer(updated)
             updated.id
         }
-        dao.setActiveServer(savedId)
+        if (activate) dao.setActiveServer(savedId)
         val finalServer = updated.copy(id = savedId)
 
         if (!finalServer.isDemoServer && diag.success) {
@@ -134,7 +147,8 @@ class OndaluneRepository(
     }
 
     suspend fun switchActiveServer(server: SubsonicServerConfig): PingDiagnosticResult {
-        dao.setActiveServer(server.id)
+        // YouTube Music joins the server rather than replacing it: tapping it only checks and syncs it.
+        if (!joinsAServer(server, dao.getAllServersOnce())) dao.setActiveServer(server.id)
         val diag = sourceFor(server).ping(server)
         if (!server.isDemoServer && diag.success) {
             val existing = dao.getTracksForServerOnce(server.id)
@@ -167,7 +181,10 @@ class OndaluneRepository(
      * every page of the walk succeeded.
      */
     private suspend fun syncFullLibrary(server: SubsonicServerConfig, onProgress: (Int) -> Unit = {}): Int {
-        val snapshot = sourceFor(server).fetchLibrary(server, onProgress) ?: return 0
+        val snapshot = sourceFor(server).fetchLibrary(server, onProgress) ?: run {
+            io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Library sync", "${server.sourceType} server ${server.id} gave no library")
+            return 0
+        }
         if (snapshot.tracks.isEmpty()) return 0
         val existing = dao.getTracksForServerOnce(server.id).associateBy { it.id }
         val merged = snapshot.tracks.map { fresh ->
@@ -243,7 +260,11 @@ class OndaluneRepository(
 
     suspend fun toggleStarTrack(server: SubsonicServerConfig, track: SubsonicTrack) {
         val newStarred = !track.starred
-        dao.updateTrackStarred(track.id, newStarred, if (newStarred) System.currentTimeMillis() else 0L)
+        val at = if (newStarred) System.currentTimeMillis() else 0L
+        val updated = dao.updateTrackStarred(track.id, newStarred, at)
+        // A song hearted from beyond the library (a YouTube Music search result) joins it, as it
+        // would at the next sync, YouTube Music then having it as a liked song.
+        if (updated == 0 && newStarred) dao.insertTracks(listOf(track.copy(serverId = server.id, starred = true, starredAtMs = at)))
         sourceFor(server).setFavourite(server, track.id, newStarred)
     }
 
@@ -510,10 +531,51 @@ class OndaluneRepository(
     fun deriveFolders(tracks: List<SubsonicTrack>): List<SubsonicFolder> =
         DemoSubsonicCatalog.deriveFoldersFromTracks(tracks)
 
+    /** Album ids in [server]'s own [type] order for Home; empty when it has none or can't say. */
+    suspend fun albumOrder(server: SubsonicServerConfig, type: String): List<String> =
+        runCatching { sourceFor(server).albumOrder(server, type) }.getOrNull().orEmpty()
+
+    /** [server]'s catalogue songs for [query]; empty when it has none or can't answer. */
+    suspend fun searchCatalog(server: SubsonicServerConfig, query: String): List<SubsonicTrack> =
+        runCatching { sourceFor(server).searchCatalog(server, query) }.getOrNull().orEmpty()
+
+    /**
+     * Sources whose songs join the library next to the server in use, the way this phone's music
+     * does: YouTube Music, unless it is the one in use.
+     */
+    suspend fun companionSources(): List<SubsonicServerConfig> =
+        dao.getAllServersOnce().filter { isCompanion(it) }
+
     /** The server in use (never this phone's music), or null before the first launch seeded one. */
     suspend fun activeServer(): SubsonicServerConfig? = dao.getActiveServer()?.takeUnless { it.isLocalSource }
 
     companion object {
+        /** A music server of your own: not YouTube Music, the demo or this phone's music. */
+        fun isServer(server: SubsonicServerConfig): Boolean =
+            server.source != SourceType.YOUTUBE_MUSIC && !server.isDemoServer && !server.isLocalSource
+
+        /**
+         * True when [server] is YouTube Music and one of [all] is a server for it to join. It is then
+         * never the one in use: the library has both, and the filter sheet picks between them.
+         */
+        fun joinsAServer(server: SubsonicServerConfig, all: List<SubsonicServerConfig>): Boolean =
+            server.source == SourceType.YOUTUBE_MUSIC && all.any(::isServer)
+
+        /**
+         * True when [server] joins the library next to the server in use. Never in a build without
+         * YouTube Music (an F-Droid build installed over the GitHub one keeps the old row).
+         */
+        fun isCompanion(
+            server: SubsonicServerConfig,
+            youTube: Boolean = io.github.roggzuay.ondalune.ytm.YouTubeMusic.AVAILABLE
+        ): Boolean = youTube && server.source == SourceType.YOUTUBE_MUSIC && !server.isActive
+
+        /** Same kind, address and user: signing in again updates the saved one instead of adding a copy. */
+        fun sameServer(a: SubsonicServerConfig, b: SubsonicServerConfig): Boolean =
+            !a.isDemoServer && !b.isDemoServer && a.source == b.source &&
+                a.baseUrl.trim().trimEnd('/').equals(b.baseUrl.trim().trimEnd('/'), ignoreCase = true) &&
+                a.username.trim().equals(b.username.trim(), ignoreCase = true)
+
         /** The app's repository; [client] is shared with the player when there is one. */
         fun from(context: Context, client: OpenSubsonicClient = OpenSubsonicClient()): OndaluneRepository {
             val app = context.applicationContext

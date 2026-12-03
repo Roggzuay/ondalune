@@ -5,6 +5,7 @@ import io.github.roggzuay.ondalune.data.model.overrideFor
 import io.github.roggzuay.ondalune.data.model.withOverride
 import io.github.roggzuay.ondalune.data.model.source
 import io.github.roggzuay.ondalune.data.model.SourceType
+import io.github.roggzuay.ondalune.ui.components.YouTubeSignInState
 import kotlinx.coroutines.withTimeoutOrNull
 import android.app.Application
 import android.os.SystemClock
@@ -55,6 +56,7 @@ import io.github.roggzuay.ondalune.data.local.AnalysisInput
 import io.github.roggzuay.ondalune.data.local.analysisInputs
 import io.github.roggzuay.ondalune.data.model.isLocalSource
 import io.github.roggzuay.ondalune.data.model.isOnDevice
+import io.github.roggzuay.ondalune.data.model.canDownload
 import io.github.roggzuay.ondalune.data.source.LocalMusicSource
 import kotlinx.coroutines.flow.drop
 import io.github.roggzuay.ondalune.playback.PlaybackEngine
@@ -431,9 +433,20 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     // the demo library first, and the launch restore picked one of its songs.
     private val _activeServerId = MutableStateFlow(-1L)
 
-    val playlists: StateFlow<List<SubsonicPlaylist>> = _activeServerId
-        .flatMapLatest { id -> repository.observePlaylistsForServer(id) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Sources that join the library next to the server in use (YouTube Music, when it isn't it). */
+    private val companionIds: StateFlow<List<Long>> = combine(sources, _activeServerId) { list, active ->
+        list.filter { it.id != active && OndaluneRepository.isCompanion(it) }.map { it.id }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** [observe] for each of [ids], joined in order. */
+    private fun <T> joined(ids: List<Long>, observe: (Long) -> Flow<List<T>>): Flow<List<T>> =
+        if (ids.size == 1) observe(ids[0])
+        else combine(ids.map(observe)) { lists -> lists.flatMap { it } }
+
+    private val allPlaylists: Flow<List<SubsonicPlaylist>> = combine(_activeServerId, companionIds) { active, extra -> listOf(active) + extra }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> joined(ids, repository::observePlaylistsForServer) }
+
 
     val downloadsMap: StateFlow<Map<String, SubsonicDownloadEntity>> = _activeServerId
         .flatMapLatest { id -> downloadManager.observeDownloadsMap(id) }
@@ -443,18 +456,22 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         LibraryFilters(
             downloadedOnly = prefs.getBoolean("filter_downloaded_only", false),
             hideShortTracks = prefs.getBoolean("filter_hide_short", false),
-            losslessOnly = prefs.getBoolean("filter_lossless_only", false)
+            losslessOnly = prefs.getBoolean("filter_lossless_only", false),
+            onlySourceId = prefs.getLong("filter_only_source", -1L).takeIf { it >= 0 }
         )
     )
     /** Library-wide filters from the top bar's filter sheet; applied to [tracks], so every screen honours them. */
     val libraryFilters: StateFlow<LibraryFilters> = _libraryFilters.asStateFlow()
+    private var pendingYourMix: Job? = null
 
     fun setLibraryFilters(filters: LibraryFilters) {
+        if (_libraryFilters.value != filters) pendingYourMix?.cancel()
         _libraryFilters.value = filters
         prefs.edit()
             .putBoolean("filter_downloaded_only", filters.downloadedOnly)
             .putBoolean("filter_hide_short", filters.hideShortTracks)
             .putBoolean("filter_lossless_only", filters.losslessOnly)
+            .putLong("filter_only_source", filters.onlySourceId ?: -1L)
             .apply()
     }
 
@@ -462,17 +479,36 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     /** The synced songs as their source has them, before edits made in the app. */
     private val syncedTracks: StateFlow<List<SubsonicTrack>> = combine(
         _activeServerId,
+        companionIds,
         phoneSource.map { it?.id }.distinctUntilChanged()
-    ) { active, phone -> active to phone }
-        .flatMapLatest { (active, phone) ->
-            val server = repository.observeTracksForServer(active)
-            if (phone == null) server
-            else combine(server, repository.observeTracksForServer(phone)) { remote, local -> remote + local }
-        }
+    ) { active, extra, phone -> listOf(active) + extra + listOfNotNull(phone) }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> joined(ids, repository::observeTracksForServer) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Every source whose songs are in the library now: the server in use, its companions, this phone. */
+    private val librarySourceIds: StateFlow<List<Long>> = combine(
+        _activeServerId, companionIds, phoneSource.map { it?.id }.distinctUntilChanged()
+    ) { active, extra, phone -> listOf(active) + extra + listOfNotNull(phone) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The one source the library is narrowed to, while it is still part of the library. */
+    private fun onlySource(f: LibraryFilters, ids: List<Long>): Long? = f.onlySourceId?.takeIf { it in ids }
+
+    val playlists: StateFlow<List<SubsonicPlaylist>> = combine(allPlaylists, _libraryFilters, librarySourceIds) { lists, f, ids ->
+        val only = onlySource(f, ids)
+        if (only == null) lists else lists.filter { it.serverId == only }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allServerTracks: StateFlow<List<SubsonicTrack>> = combine(syncedTracks, repository.overridesFlow) { list, edits ->
         if (edits.isEmpty()) list else list.map { it.withOverride(edits[it.serverId to it.id]) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** The library's sources with their song counts, for the filter sheet's source picker. */
+    val librarySources: StateFlow<List<LibrarySourceChoice>> = combine(sources, librarySourceIds, allServerTracks) { all, ids, songs ->
+        val counts = songs.groupingBy { it.serverId }.eachCount()
+        ids.mapNotNull { id -> all.firstOrNull { it.id == id } }
+            .map { LibrarySourceChoice(it.id, it.name, it.source, counts[it.id] ?: 0) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** [track] as its source has it, without edits made in the app. */
@@ -490,8 +526,10 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         .map { map -> map.values.filter { it.isCompleted }.mapTo(HashSet()) { it.trackId } }
         .distinctUntilChanged()
 
-    val tracks: StateFlow<List<SubsonicTrack>> = combine(allServerTracks, _libraryFilters, downloadedIds) { list, f, downloaded ->
+    val tracks: StateFlow<List<SubsonicTrack>> = combine(allServerTracks, _libraryFilters, downloadedIds, librarySourceIds) { list, f, downloaded, ids ->
+        val only = onlySource(f, ids)
         if (!f.active) list else list.filter { t ->
+            (only == null || t.serverId == only) &&
             (!f.downloadedOnly || t.id in downloaded || t.isOnDevice) &&
                 (!f.hideShortTracks || t.durationSec >= 60) &&
                 (!f.losslessOnly || t.suffix.uppercase() in LosslessSuffixes)
@@ -500,13 +538,13 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
 
     /** Every play with the sound changed, for the Sound Profiles sheet. */
     val soundPlaysAll: StateFlow<List<io.github.roggzuay.ondalune.data.model.PlayedSound>> =
-        combine(soundProfiles.history, allServerTracks) { history, library ->
+        combine(soundProfiles.history, tracks) { history, library ->
             io.github.roggzuay.ondalune.data.model.playedSounds(history, library, limit = 200)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Recent plays that changed the sound, for the Sound Profiles card on Home. */
     val soundPlays: StateFlow<List<io.github.roggzuay.ondalune.data.model.PlayedSound>> =
-        combine(soundProfiles.history, allServerTracks) { history, library ->
+        combine(soundProfiles.history, tracks) { history, library ->
             io.github.roggzuay.ondalune.data.model.playedSounds(history, library)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -724,8 +762,8 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     private var songAnalysisJob: Job? = null
 
     /** Analysed features of the active server's songs, by track id. */
-    val songFeatures: StateFlow<Map<String, SongFeatures>> = combine(songAnalysis.features, _activeServerId, phoneSource) { all, server, phone ->
-        val prefixes = listOfNotNull("${server}_", phone?.let { "${it.id}_" })
+    val songFeatures: StateFlow<Map<String, SongFeatures>> = combine(songAnalysis.features, librarySourceIds) { all, ids ->
+        val prefixes = ids.map { "${it}_" }
         all.entries.mapNotNull { (key, value) ->
             prefixes.firstOrNull { key.startsWith(it) }?.let { key.removePrefix(it) to value }
         }.toMap()
@@ -834,7 +872,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
      * The songs Your Mix plays, so Home's collage shows them: today's deal, or a new one on a new
      * day (checked each minute) or when most of its songs have left the library.
      */
-    val yourMixTracks: StateFlow<List<SubsonicTrack>> = combine(
+    private val dealtMixTracks: StateFlow<List<SubsonicTrack>> = combine(
         allServerTracks,
         _yourMixDeal,
         flow { while (true) { emit(localEpochDay()); delay(60_000L) } }.distinctUntilChanged()
@@ -846,13 +884,25 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     }.flowOn(Dispatchers.Default) // scoring the whole library is too slow for the main thread
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** Narrow today's mix without replacing its saved deal when a source is selected. */
+    val yourMixTracks: StateFlow<List<SubsonicTrack>> = combine(dealtMixTracks, tracks) { deal, library ->
+        val available = library.mapTo(HashSet()) { it.serverId to it.id }
+        deal.filter { (it.serverId to it.id) in available }
+            .ifEmpty { yourMix(library, _recentTrackIds.value) }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Plays Ondalune saw, by (serverId, trackId): play counts for sources that keep none (YouTube Music). */
+    private val localPlayCounts: Flow<Map<Pair<Long, String>, Int>> = soundProfiles.history
+        .map { plays -> plays.groupingBy { it.serverId to it.trackId }.eachCount() }
+
     val homeShelves: StateFlow<HomeShelves> = combine(
         tracks,
-        _serverAlbumOrder,
+        combine(_serverAlbumOrder, localPlayCounts) { order, plays -> order to plays },
         _recentTrackIds,
         songFeatures,
         yourMixTracks
-    ) { trackList, order, recentIds, features, mix ->
+    ) { trackList, (order, plays), recentIds, features, mix ->
         val albumsByYear = repository.deriveAlbums(trackList, AlbumListType.NEWEST)
         val albumsById = albumsByYear.associateBy { it.id }
         val tracksById = trackList.associateBy { it.id }
@@ -864,13 +914,12 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             jumpBackIn = recentIds.take(40).mapNotNull { tracksById[it] },
             recentlyAdded = serverOrdered("newest").ifEmpty { albumsByYear },
             favouriteTracks = trackList.filter { it.starred }.sortedByDescending { it.playCount },
-            mostPlayed = trackList.filter { it.playCount > 0 }.sortedByDescending { it.playCount }
-                .ifEmpty { serverOrdered("frequent").flatMap { tracksByAlbum[it.id].orEmpty() } }
-                .take(200),
+            mostPlayed = mostPlayedAcross(trackList, plays)
+                .ifEmpty { serverOrdered("frequent").flatMap { tracksByAlbum[it.id].orEmpty() }.take(200) },
             recentlyPlayed = serverOrdered("recent"),
             rediscover = albumsByYear.shuffled(kotlin.random.Random(day)).take(60),
             mixes = libraryMixes(trackList, recentIds, order["newest"].orEmpty(), seed = day, features = features),
-            yourMix = mix
+            yourMix = mix.filter { tracksById[it.id]?.serverId == it.serverId }
         )
     }.flowOn(Dispatchers.Default) // whole-library work; keep it off the main thread
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeShelves())
@@ -949,11 +998,27 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         if (!server.isDemoServer) prefs.edit().putLong(PREF_FULL_SYNC_AT + server.id, System.currentTimeMillis()).apply()
     }
 
-    fun refreshHomeShelves(server: SubsonicServerConfig = activeServer()) {
-        if (server.isDemoServer || server.source != SourceType.SUBSONIC) return
+    /** Brings the companion sources (YouTube Music next to a server) up to date, in the background. */
+    private fun syncCompanions() {
         viewModelScope.launch {
+            val companions = repository.companionSources()
+            companions.forEach { repository.syncServerCatalog(it) }
+            if (companions.isNotEmpty()) refreshHomeShelves()
+        }
+    }
+
+    /**
+     * Home's album orders from every source in the library: [server] (or the server in use, when
+     * [server] is a companion) and its companions, the sources taking turns in each shelf.
+     */
+    fun refreshHomeShelves(server: SubsonicServerConfig = activeServer()) {
+        viewModelScope.launch {
+            val companions = repository.companionSources()
+            val primary = if (companions.any { it.id == server.id }) activeServer() else server
+            val all = (listOf(primary) + companions.filter { it.id != primary.id }).filterNot { it.isDemoServer }
+            if (all.isEmpty()) return@launch
             val fetched = listOf("newest", "recent", "frequent").associateWith { type ->
-                repository.client.fetchAlbumListIds(server, type, size = 500)
+                interleave(all.map { repository.albumOrder(it, type) })
             }
             _serverAlbumOrder.value = fetched.filterValues { it.isNotEmpty() }
         }
@@ -1021,6 +1086,27 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             query = _searchQuery,
             store = io.github.roggzuay.ondalune.data.lyrics.LyricsStore(application),
         ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Songs from YouTube Music's whole catalogue for the search, beyond the library: asked once
+     * typing pauses, and only with YouTube Music in the library and not filtered out.
+     */
+    @OptIn(FlowPreview::class)
+    private val catalogFound: Flow<List<SubsonicTrack>> = combine(
+        _searchQuery.debounce { if (it.isBlank()) 0L else 450L }.map { it.trim() }.distinctUntilChanged(),
+        combine(sources, librarySourceIds, _libraryFilters) { all, ids, f -> catalogSearchSource(all, ids, onlySource(f, ids)) }
+            .distinctUntilChanged()
+    ) { query, source -> query to source }
+        .flatMapLatest { (query, source) ->
+            flow {
+                emit(emptyList())
+                if (source != null && query.length >= 2) emit(repository.searchCatalog(source, query))
+            }
+        }
+
+    /** [catalogFound] less what is in the library, so a song hearted from it moves up to Songs. */
+    val catalogResults: StateFlow<List<SubsonicTrack>> = combine(catalogFound, allServerTracks, ::notInLibrary)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredTracks: StateFlow<List<SubsonicTrack>> = combine(
         tracks,
@@ -1256,7 +1342,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             _activeServerId.value = activeServer.id
             downloadManager.refreshStorageSummary(activeServer.id)
             resumeInterruptedDownloads(activeServer)
-            _pingDiagnostic.value = repository.pingAndInspect(activeServer)
+            _pingDiagnostic.value = repository.pingAndInspect(activeServer).copy(serverId = activeServer.id)
             val lastFull = prefs.getLong(PREF_FULL_SYNC_AT + activeServer.id, 0L)
             if (shouldSyncOnLaunch(lastFull, activeServer.isDemoServer)) {
                 triggerQuickSync(activeServer)
@@ -1392,7 +1478,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             _isCutoutSyncActive.value = true
             _isSyncing.value = true
             val diag = repository.pingAndInspect(server)
-            _pingDiagnostic.value = diag
+            _pingDiagnostic.value = diag.copy(serverId = server.id)
             // The server answers in pages; the pacer turns them into a steady climb.
             val found = java.util.concurrent.atomic.AtomicInteger(0) // written from the network thread
             val pacer = SyncCountPacer(SystemClock.uptimeMillis())
@@ -1415,6 +1501,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             counter.cancel()
             markFullSync(server)
             refreshHomeShelves(server)
+            syncCompanions()
             _isSyncing.value = false
             _statusBanner.value = "Synced ${countOf(syncedCount, "track")} from ${server.name}"
             delay(450L)
@@ -1863,8 +1950,8 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             val (saved, diag) = repository.saveAndActivateServer(config) { n -> found.set(n) }
-            if (saved.id != 0L) _activeServerId.value = saved.id
-            _pingDiagnostic.value = diag
+            if (saved.id != 0L && saved.isActive) _activeServerId.value = saved.id
+            _pingDiagnostic.value = diag.copy(serverId = saved.id)
             if (!diag.success) {
                 counter.cancel()
                 total.cancel()
@@ -2070,9 +2157,13 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
 
     /** Plays Your Mix: today's songs, the ones Home's collage shows, or a newly dealt mix when [fresh]. */
     fun playYourMix(startAfter: Job? = null, fresh: Boolean = false): Job? {
-        val library = allServerTracks.value
+        pendingYourMix?.cancel()
+        val requestedFilters = _libraryFilters.value
+        val sourceId = onlySource(requestedFilters, librarySourceIds.value)
+        val library = tracks.value.filter { sourceId == null || it.serverId == sourceId }
         if (library.isEmpty()) return null
-        val today = yourMixTracks.value
+        val available = library.mapTo(HashSet()) { it.serverId to it.id }
+        val today = yourMixTracks.value.filter { (it.serverId to it.id) in available }
         return viewModelScope.launch {
             // Scoring the whole library is too slow for the main thread on big libraries; it
             // would stall the hero's launch animation.
@@ -2082,9 +2173,10 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             // so the player shows the cover rather than an empty tile while it loads.
             prefetchCovers(picks.take(2))
             startAfter?.join()
+            if (_libraryFilters.value != requestedFilters) return@launch
             playback.playInOrder(picks)
             _statusBanner.value = "Your Mix: ${countOf(picks.size, "song")} picked for you"
-        }
+        }.also { pendingYourMix = it }
     }
 
     fun seekTo(targetMs: Long) {
@@ -2112,7 +2204,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     // =========================================================================
 
     fun downloadTrackForOffline(track: SubsonicTrack) {
-        if (track.isOnDevice) return
+        if (!track.canDownload) return
         viewModelScope.launch {
             val server = activeServer()
             downloadManager.enqueueTrackDownload(
@@ -2127,7 +2219,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
 
     fun downloadAlbumForOffline(albumId: String) {
         // Songs already on the phone stay as they are; only the rest are fetched.
-        val albumTracks = tracks.value.filter { it.albumId == albumId && !it.isOnDevice && downloadsMap.value[it.id]?.isCompleted != true }
+        val albumTracks = tracks.value.filter { it.albumId == albumId && it.canDownload && downloadsMap.value[it.id]?.isCompleted != true }
         if (albumTracks.isEmpty()) return
         viewModelScope.launch {
             val server = activeServer()
@@ -2245,7 +2337,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun downloadTracks(tracks: List<SubsonicTrack>) {
-        val list = tracks.filter { !it.isOnDevice && downloadsMap.value[it.id]?.isCompleted != true }
+        val list = tracks.filter { it.canDownload && downloadsMap.value[it.id]?.isCompleted != true }
         if (list.isEmpty()) return
         if (list.size == 1) return downloadTrackForOffline(list.first())
         viewModelScope.launch {
@@ -2315,29 +2407,71 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         sourceType: SourceType = SourceType.SUBSONIC
     ) {
         viewModelScope.launch {
-            _isSyncing.value = true
-            val config = SubsonicServerConfig(
-                name = name.trim().ifBlank { "OpenSubsonic Server" },
-                baseUrl = baseUrl.trim(),
-                username = username.trim(),
-                passwordOrToken = passwordOrToken,
-                useTokenAuth = useTokenAuth,
-                transcodeFormat = transcodeFormat,
-                maxBitRate = maxBitRate,
-                isDemoServer = false,
-                isActive = true,
-                sourceType = sourceType.name
+            saveServer(
+                SubsonicServerConfig(
+                    name = name.trim().ifBlank { "OpenSubsonic Server" },
+                    baseUrl = baseUrl.trim(),
+                    username = username.trim(),
+                    passwordOrToken = passwordOrToken,
+                    useTokenAuth = useTokenAuth,
+                    transcodeFormat = transcodeFormat,
+                    maxBitRate = maxBitRate,
+                    isDemoServer = false,
+                    isActive = true,
+                    sourceType = sourceType.name
+                )
             )
-            OndaluneMediaBridge.clearRemoteArtworkCache()
-            val (saved, diag) = repository.saveAndActivateServer(config)
-            if (saved.id != 0L) _activeServerId.value = saved.id
-            if (diag.success) {
-                markFullSync(saved)
-                refreshHomeShelves(saved)
-            }
-            _pingDiagnostic.value = diag
-            _statusBanner.value = diag.statusMessage
-            _isSyncing.value = false
+        }
+    }
+
+    private suspend fun saveServer(config: SubsonicServerConfig): PingDiagnosticResult {
+        _isSyncing.value = true
+        OndaluneMediaBridge.clearRemoteArtworkCache()
+        val (saved, diag) = repository.saveAndActivateServer(config)
+        if (saved.id != 0L && saved.isActive) _activeServerId.value = saved.id
+        if (diag.success) {
+            markFullSync(saved)
+            refreshHomeShelves(saved)
+        }
+        _pingDiagnostic.value = diag.copy(serverId = saved.id)
+        _statusBanner.value = diag.statusMessage
+        _isSyncing.value = false
+        return diag
+    }
+
+    private val youTubeSignInAttempt = MutableStateFlow(YouTubeSignInState())
+
+    /**
+     * YouTube Music sign-in as the release intro shows it: signed in while a YouTube Music source
+     * exists, and the progress or error of a sign-in started there (never an older server test's).
+     */
+    val youTubeSignIn: StateFlow<YouTubeSignInState> = combine(youTubeSignInAttempt, sources) { attempt, all ->
+        if (all.any { it.sourceType == SourceType.YOUTUBE_MUSIC.name }) YouTubeSignInState(signedIn = true) else attempt
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, YouTubeSignInState())
+
+    /** Saves YouTube Music next to the server in use, with its sound settings, from the sign-in cookies. */
+    fun signInToYouTubeMusic(cookies: String) {
+        // One at a time: two would both save a row.
+        if (youTubeSignInAttempt.value.signingIn) return
+        youTubeSignInAttempt.value = YouTubeSignInState(signingIn = true)
+        viewModelScope.launch {
+            val active = repository.activeServer()
+            val diag = saveServer(
+                SubsonicServerConfig(
+                    name = "YouTube Music",
+                    baseUrl = io.github.roggzuay.ondalune.ytm.YouTubeMusic.BASE_URL,
+                    username = "youtube",
+                    passwordOrToken = cookies,
+                    useTokenAuth = false,
+                    transcodeFormat = active?.transcodeFormat ?: "RAW",
+                    maxBitRate = active?.maxBitRate ?: 0,
+                    isActive = true,
+                    sourceType = SourceType.YOUTUBE_MUSIC.name
+                )
+            )
+            // Success shows through the saved source, so removing it later reads as signed out.
+            youTubeSignInAttempt.value =
+                if (diag.success) YouTubeSignInState() else YouTubeSignInState(error = diag.statusMessage)
         }
     }
 
@@ -2345,10 +2479,12 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _isSyncing.value = true
             OndaluneMediaBridge.clearRemoteArtworkCache()
-            _activeServerId.value = server.id
+            val joins = OndaluneRepository.joinsAServer(server, sources.value)
+            if (!joins) _activeServerId.value = server.id
             val diag = repository.switchActiveServer(server)
-            _pingDiagnostic.value = diag
-            _statusBanner.value = "Active Server: ${server.name}"
+            _pingDiagnostic.value = diag.copy(serverId = server.id)
+            _statusBanner.value = if (joins) "${server.name} is in your library next to ${activeServer().name}"
+                else "Active Server: ${server.name}"
             _isSyncing.value = false
         }
     }
@@ -2400,10 +2536,15 @@ private val LosslessSuffixes = setOf("FLAC", "ALAC", "WAV", "AIFF", "AIF", "APE"
 data class LibraryFilters(
     val downloadedOnly: Boolean = false,
     val hideShortTracks: Boolean = false,
-    val losslessOnly: Boolean = false
+    val losslessOnly: Boolean = false,
+    /** The one source to show (a server, YouTube Music, this phone); null shows every source. */
+    val onlySourceId: Long? = null
 ) {
-    val active: Boolean get() = downloadedOnly || hideShortTracks || losslessOnly
+    val active: Boolean get() = downloadedOnly || hideShortTracks || losslessOnly || onlySourceId != null
 }
+
+/** A source in the library, as the filter sheet offers it. */
+data class LibrarySourceChoice(val id: Long, val name: String, val kind: SourceType, val songCount: Int)
 private const val PREF_FULL_SYNC_AT = "full_library_sync_at_"
 private const val PREF_DOWNLOADS_HINT_SEEN = "hint_downloads_seen"
 private const val PREF_LAST_BACKUP = "last_backup_at"

@@ -2,6 +2,11 @@ name: Bug report
 description: Something isn't working as it should
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Reporting from the app (Settings → Report a problem) fills in the version, phone and sources for you.
+        The diagnostic report it shares has server addresses, user names, passwords, tokens and Google sign-in cookies removed on your phone. Read it before attaching it.
   - type: textarea
     id: what
     attributes:
@@ -13,7 +18,7 @@ body:
     id: version
     attributes:
       label: Ondalune version
-      description: Settings → About & licences
+      description: Settings → About & licences. Say whether it is the GitHub build, F-Droid or Google Play.
     validations:
       required: true
   - type: input
@@ -22,10 +27,20 @@ body:
       label: Phone and Android version
       placeholder: e.g. Galaxy S23 Ultra, Android 16
   - type: input
+    id: sources
+    attributes:
+      label: Music sources in use
+      placeholder: e.g. SUBSONIC, JELLYFIN, YOUTUBE_MUSIC, phone storage
+  - type: input
     id: server
     attributes:
-      label: Music server
-      placeholder: e.g. Navidrome 0.58, Gonic, Airsonic-Advanced
+      label: Music server software
+      placeholder: e.g. Navidrome 0.58, Gonic, Jellyfin 10.10
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: Attach ondalune-report.txt from Settings → Report a problem → Share diagnostic report (drag the file here).
   - type: textarea
     id: extra
     attributes:

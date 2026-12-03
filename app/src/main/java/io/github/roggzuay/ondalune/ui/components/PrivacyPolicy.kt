@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.roggzuay.ondalune.BuildConfig
+import io.github.roggzuay.ondalune.ytm.YouTubeMusic
 
 const val PrivacyPolicyUrl = "$SourceCodeUrl/blob/main/PRIVACY.md"
 
@@ -44,7 +45,7 @@ private fun policySections(): List<PolicySection> = listOfNotNull(
         "In short",
         listOf(
             "There is no Ondalune account and no Ondalune server. The developer receives none of your data.",
-            "No ads, analytics, crash reporting or trackers.",
+            "No ads, analytics, automatic crash reporting or trackers.",
             "The app only connects to the music servers you add and to the public services below, each for one purpose."
         )
     ),
@@ -57,6 +58,10 @@ private fun policySections(): List<PolicySection> = listOfNotNull(
             "Phone folders you add are read through Android's folder picker; no storage permission is asked. " +
                 "Songs there are played where they are, never copied, changed or uploaded.",
             "Song analysis, only if you turn it on, keeps tempo and energy estimates on the phone; turning it off deletes them.",
+            "If Ondalune crashes, the error is written to a file on the phone so the next launch can offer to " +
+                "report it. Nothing is sent. A report (Settings → Report a problem) is a text file you share " +
+                "yourself: the app version, the phone model, the last crash and the app's recent log, with server " +
+                "addresses, user names, passwords, tokens and Google sign-in cookies removed on the phone first.",
             "Uninstalling the app deletes all of it. If Android backup is on, your settings can be included; " +
                 "servers, the library database and downloads never are."
         )
@@ -78,6 +83,20 @@ private fun policySections(): List<PolicySection> = listOfNotNull(
                 "Links you tap, like Ko-fi, open in your browser."
         )
     ),
+    if (YouTubeMusic.AVAILABLE) PolicySection(
+        "YouTube Music (optional)",
+        listOf(
+            "Only the GitHub build includes this integration, and it does nothing until you sign in. If you do, Google's page opens inside the app. " +
+                "Sign-in, library, search and playback requests go directly to Google, YouTube and their media " +
+                "and image hosts. There is no Ondalune authentication backend.",
+            "Ondalune saves session cookies encrypted on this phone, rather than your Google password. " +
+                "These cookies grant account access: sign in only if you trust this app. Browser cookies, " +
+                "cache and site data are cleared when sign-in closes, including cancellation. Browser state " +
+                "and saved sessions are excluded from Android backup and device transfer.",
+            "This uses an unofficial YouTube API. Google may change or block it, and account access could " +
+                "be affected. Ondalune cannot guarantee account safety."
+        )
+    ) else null,
     PolicySection(
         "Servers without HTTPS",
         listOf(
@@ -144,7 +163,7 @@ private fun PrivacySheet(onDismiss: () -> Unit) {
             item {
                 Text("Privacy policy", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Last updated 21 November 2026",
+                    "Last updated 3 December 2026",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

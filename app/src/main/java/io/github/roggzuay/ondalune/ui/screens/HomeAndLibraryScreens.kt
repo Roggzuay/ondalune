@@ -2,6 +2,7 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.TrackSourceIndicator
 import io.github.roggzuay.ondalune.ui.components.BlurredCoverHeader
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -9,6 +10,7 @@ import io.github.roggzuay.ondalune.ui.components.LocalHold
 import io.github.roggzuay.ondalune.ui.components.HoldTarget
 import io.github.roggzuay.ondalune.data.model.countOf
 import io.github.roggzuay.ondalune.data.model.isOnDevice
+import io.github.roggzuay.ondalune.data.model.canDownload
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.lazy.LazyListState
@@ -78,11 +80,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -687,6 +691,7 @@ private fun TrackShelf(
                                 // Shape changes belong to the player; the shelf keeps one cut.
                                 modifier = Modifier.size(132.dp)
                             )
+                            TrackSourceIndicator(track, Modifier.align(Alignment.BottomStart).padding(6.dp).widthIn(max = 120.dp))
                         }
                         Text(
                             text = track.title,
@@ -1004,6 +1009,7 @@ fun TrackExpressiveRow(
                             styleShape = LocalStyleSpec.current.rowArtShape,
                             modifier = Modifier.size(artSize)
                         )
+                        TrackSourceIndicator(track, Modifier.align(Alignment.BottomStart).padding(2.dp), iconOnly = true)
                         if (selected) {
                             Box(
                                 Modifier
@@ -1280,6 +1286,7 @@ internal fun LazyListScope.trackCollection(
             tracks.map { t ->
                 CollectionEntry(
                     key = "${keyPrefix}_${t.id}",
+                    sourceTrack = t,
                     title = t.title,
                     subtitle = t.artist,
                     detail = "${t.album} • ${formatDurationSec(t.durationSec)}",
@@ -1339,6 +1346,7 @@ internal fun DeletePlaylistDialog(playlist: SubsonicPlaylist, serverName: String
  */
 @Composable
 fun LibraryCollectionScreen(
+    sourceFilters: @Composable () -> Unit = {},
     /** The active server's name, for "On Navidrome" playlist labels. */
     serverName: String = "",
     /** Partly downloaded albums (downloaded, total), labelled while filtering to downloads. */
@@ -1551,15 +1559,11 @@ fun LibraryCollectionScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (visibleTabs.size == 1) Text(
-                    text = "${countOf(artists.size, "artist")}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                ) else LazyRow(
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .testTag("collection_source_controls")
                         // The last pill fades out under the ⋮ instead of being cut flat: it scrolls.
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {
@@ -1570,7 +1574,14 @@ fun LibraryCollectionScreen(
                             )
                         }
                 ) {
-                    items(visibleTabs) { tab ->
+                    if (visibleTabs.size == 1) item {
+                        Text(
+                            text = "${countOf(artists.size, "artist")}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    else items(visibleTabs) { tab ->
                         val selected = tab == activeTab
                         val bg by animateColorAsState(
                             if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1618,6 +1629,7 @@ fun LibraryCollectionScreen(
                             }
                         }
                     }
+                    item { sourceFilters() }
                 }
 
                 ViewModeMenuButton(
@@ -1953,7 +1965,7 @@ fun AlbumDetailSubScreen(
                 // The album's songs as one download: the cloud becomes a spinner, then a ring that
                 // fills song by song, then the done cloud.
                 // Songs already on the phone (its own music) have nothing to download.
-                val remoteTracks = remember(tracks) { tracks.filterNot { it.isOnDevice } }
+                val remoteTracks = remember(tracks) { tracks.filter { it.canDownload } }
                 val albumDownload = remember(remoteTracks, downloads) { downloadStatusOf(remoteTracks.map { downloads[it.id] }) }
                 if (remoteTracks.isNotEmpty()) DownloadButton(
                     status = albumDownload,
@@ -2097,6 +2109,7 @@ private fun CreatePlaylistDialog(
  */
 @Composable
 fun PlaylistsCollectionScreen(
+    sourceFilters: @Composable () -> Unit = {},
     playlists: List<SubsonicPlaylist>,
     tracks: List<SubsonicTrack>,
     currentTrackId: String?,
@@ -2161,12 +2174,20 @@ fun PlaylistsCollectionScreen(
         ) {
             item(key = "playlists_header") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "${countOf(playlists.size, "playlist")}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
+                    LazyRow(
+                        modifier = Modifier.weight(1f).testTag("collection_source_controls"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            Text(
+                                text = "${countOf(playlists.size, "playlist")}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        item { sourceFilters() }
+                    }
                     FilledTonalButton(
                         onClick = { showCreatePlaylistDialog = true },
                         shapes = ButtonDefaults.shapes(),
@@ -2255,6 +2276,8 @@ fun SmartDynamicSearchScreen(
     matchedFolders: List<SubsonicFolder>,
     /** Songs whose words contain the search, each with the line that matched. */
     lyricHits: List<io.github.roggzuay.ondalune.data.lyrics.LyricHit> = emptyList(),
+    /** Songs from YouTube Music's catalogue that aren't in the library. */
+    catalogTracks: List<SubsonicTrack> = emptyList(),
     currentTrackId: String?,
     isPlaying: Boolean,
     selectedAlbumId: String?,
@@ -2355,7 +2378,7 @@ fun SmartDynamicSearchScreen(
     BackHandler { onCloseSearch() }
 
     var activeScope by remember { mutableStateOf(SearchScopeTab.ALL) }
-    val songMatches = (matchedTracks + lyricHits.map { it.track }).distinctBy { it.serverId to it.id }.size
+    val songMatches = (matchedTracks + lyricHits.map { it.track } + catalogTracks).distinctBy { it.serverId to it.id }.size
     val totalMatches = songMatches + matchedAlbums.size + matchedArtists.size +
         matchedPlaylists.size + matchedGenres.size + matchedFolders.size
     SelectableTracks(matchedTracks)
@@ -2646,6 +2669,45 @@ fun SmartDynamicSearchScreen(
                         isPlaying = isPlaying,
                         onPlay = { onPlayTrack(hit.track, displayedLyrics.map { it.track }) }
                     )
+                }
+            }
+
+            // Beyond the library: YouTube Music's catalogue, played straight from YouTube Music.
+            if ((activeScope == SearchScopeTab.ALL || activeScope == SearchScopeTab.SONGS) && catalogTracks.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("search_catalog_header")) {
+                        Icon(
+                            Icons.Filled.SmartDisplay,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "From YouTube Music",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                item {
+                    Text(
+                        text = "Not in your library. Plays through Ondalune, with your sound settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val displayedCatalog = if (activeScope == SearchScopeTab.ALL) catalogTracks.take(6) else catalogTracks
+                items(displayedCatalog, key = { "search_cat_${it.serverId}_${it.id}" }) { track ->
+                    Box(Modifier.testTag("search_catalog_${track.id}")) {
+                        TrackExpressiveRow(
+                            track = track,
+                            isCurrent = track.id == currentTrackId,
+                            isPlaying = isPlaying,
+                            onPlay = { onPlayTrack(track, catalogTracks) },
+                            onToggleStar = { onToggleStarTrack(track) }
+                        )
+                    }
                 }
             }
 

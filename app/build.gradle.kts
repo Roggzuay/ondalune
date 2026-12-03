@@ -14,6 +14,11 @@ val selfUpdate: Boolean = !playStore &&
 // that either way. Everything behind it is guarded by BuildConfig.CAST and lives in src/cast or
 // src/noCast, so the app is whole with or without it.
 val cast: Boolean = providers.gradleProperty("ondalune.cast").orNull?.toBoolean() ?: selfUpdate
+// YouTube Music as a source (unofficial API) rides with the GitHub build, like Cast: the F-Droid
+// and Play builds never carry it. -Pondalune.ytm= overrides that either way, and settings.gradle.kts
+// repeats this default for the JitPack repository. The code lives in src/ytm, with a stub of the
+// same names in src/noYtm.
+val ytm: Boolean = providers.gradleProperty("ondalune.ytm").orNull?.toBoolean() ?: selfUpdate
 
 /**
  * Release signing, never committed. Locally it comes from `keystore.properties` in the project
@@ -45,7 +50,8 @@ plugins {
 tasks.withType<Test>().configureEach {
   val integrationTests = listOf(
     "*LyricsIndexTest", "*LyricsSearchFlowTest", "*LyricSearchScreenTest",
-    "*ServerLyricsIndexIntegrationTest", "*LyricsSearchIntroScreenTest"
+    "*ServerLyricsIndexIntegrationTest", "*LyricsSearchIntroScreenTest",
+    "*SourceFilterTest", "*ServerSaveTest", "*YouTubeMusicSourceIntegrationTest", "*InnerTubeSecurityTest"
   )
   filter {
     when (providers.gradleProperty("testStage").orNull) {
@@ -67,9 +73,9 @@ android {
     applicationId = "io.github.roggzuay.ondalune"
     minSdk = 24
     targetSdk = 36
-    // Bumped in each release commit. F-Droid reads these two lines as written (no Gradle code runs).
-    versionCode = 468300
-    versionName = "2.1.1"
+    // Bump for every delivered update, including previews. F-Droid reads these literal values.
+    versionCode = 468500
+    versionName = "2.2.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
@@ -95,6 +101,7 @@ android {
       isShrinkResources = true
       isCrunchPngs = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (ytm) proguardFiles("proguard-ytm.pro")
       signingConfig = signingConfigs.findByName("release")
     }
     // Test builds that install next to the release instead of updating it: own package and
@@ -108,8 +115,12 @@ android {
     }
   }
   compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
+    // NewPipe contains Java records. AGP's debug dexer enables their global synthetics
+    // consumer only for Java language levels >= 14; Java 17 keeps those records desugarable.
+    sourceCompatibility = if (ytm) JavaVersion.VERSION_17 else JavaVersion.VERSION_11
+    targetCompatibility = if (ytm) JavaVersion.VERSION_17 else JavaVersion.VERSION_11
+    // NewPipe Extractor uses java.time and java.nio APIs that minSdk 24 lacks.
+    isCoreLibraryDesugaringEnabled = ytm
   }
   buildFeatures {
     compose = true
@@ -125,6 +136,11 @@ android {
     getByName("main").kotlin.srcDir(if (cast) "src/cast/java" else "src/noCast/java")
     // Their tests split the same way, so each build tests the code it actually ships.
     getByName("test").kotlin.srcDir(if (cast) "src/castTest/java" else "src/noCastTest/java")
+    getByName("main").kotlin.srcDir(if (ytm) "src/ytm/java" else "src/noYtm/java")
+    if (ytm) {
+      getByName("test").kotlin.srcDir("src/ytmTest/java")
+      getByName("test").resources.srcDir("src/ytmTest/resources")
+    }
     when {
       playStore -> getByName("release").manifest.srcFile("src/playStore/AndroidManifest.xml")
       !selfUpdate -> getByName("release").manifest.srcFile("src/noSelfUpdate/AndroidManifest.xml")
@@ -148,6 +164,10 @@ dependencies {
     // mediarouter already brings this in; naming it puts its theme on the compile path too, so
     // the route dialogs can be given an AppCompat context. Not in the build without Cast.
     implementation(libs.androidx.appcompat)
+  }
+  if (ytm) {
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
   }
   implementation(libs.androidx.work.runtime.ktx)
   implementation(platform(libs.androidx.compose.bom))

@@ -125,6 +125,78 @@ private val releaseNotes = mapOf(
     )
 )
 
+/** The picture on a page of a release's intro. */
+enum class IntroArt { YOUTUBE_LIBRARY, CATALOG_SEARCH, STREAM_ONLY, YOUTUBE_SIGN_IN, REPORT, ICON }
+
+/**
+ * One full-screen page of a release's intro, shown instead of the "What's new" dialog. A
+ * [youTubeSignIn] page offers to sign in to YouTube Music there, or later.
+ */
+data class ReleaseIntroPage(val art: IntroArt, val title: String, val body: String, val youTubeSignIn: Boolean = false)
+
+/** YouTube Music sign-in as the release intro shows it. */
+data class YouTubeSignInState(val signedIn: Boolean = false, val signingIn: Boolean = false, val error: String? = null)
+
+/**
+ * Releases big enough for full pages rather than a dialog. YouTube Music is only described in
+ * the GitHub build, the one that has it; the F-Droid and Play builds never mention it.
+ */
+fun releaseIntroPages(
+    version: String,
+    youTube: Boolean = io.github.roggzuay.ondalune.ytm.YouTubeMusic.AVAILABLE
+): List<ReleaseIntroPage>? = when (version) {
+    "2.2" -> buildList {
+        if (youTube) {
+            add(
+                ReleaseIntroPage(
+                    IntroArt.YOUTUBE_LIBRARY, "Your YouTube Music, in Ondalune",
+                    "New: YouTube Music as a music source. Your songs, liked songs, albums and playlists sit " +
+                        "next to your server's music, and the source filter shows one or both."
+                )
+            )
+            add(
+                ReleaseIntroPage(
+                    IntroArt.CATALOG_SEARCH, "Search beyond your library",
+                    "Search also finds songs on YouTube Music that aren't in your library yet. Play one right " +
+                        "away, or heart it to add it to your YouTube Music likes."
+                )
+            )
+            add(
+                ReleaseIntroPage(
+                    IntroArt.STREAM_ONLY, "Streamed, never downloaded",
+                    "Songs from YouTube Music play online only. Ondalune never downloads anything from " +
+                        "YouTube, so they have no download button and need a connection. Songs from your own " +
+                        "server still download for offline listening, as before."
+                )
+            )
+            add(
+                ReleaseIntroPage(
+                    IntroArt.YOUTUBE_SIGN_IN, "Sign in now, or later",
+                    "Sign in to bring your YouTube Music library in. Not now? Tap Later: you can sign in " +
+                        "any time in Settings → Music sources.",
+                    youTubeSignIn = true
+                )
+            )
+        }
+        add(
+            ReleaseIntroPage(
+                IntroArt.REPORT, "Report a problem",
+                "Settings → Report a problem opens the bug form on GitHub and shares a diagnostic report you " +
+                    "can read first. Server addresses, names, passwords and sign-in details are removed on " +
+                    "your phone. If Ondalune ever closes on its own, it offers to report it the next time."
+            )
+        )
+        add(
+            ReleaseIntroPage(
+                IntroArt.ICON, "A new icon",
+                "The Lunar O: a white disc whose opening ends in a wave, on black with two faint record " +
+                    "grooves. Chose Paper, Slate or Graphite? Your choice stays, with the new shape."
+            )
+        )
+    }
+    else -> null
+}
+
 /** "1.1.0-preview" → "1.1". */
 fun majorMinor(versionName: String): String = versionName.split('.', '-').take(2).joinToString(".")
 
@@ -135,7 +207,8 @@ fun majorMinor(versionName: String): String = versionName.split('.', '-').take(2
 fun whatsNewToShow(versionName: String, lastSeen: String?, isUpdate: Boolean): ReleaseNotes? {
     val version = majorMinor(versionName)
     if (version == lastSeen || (lastSeen == null && !isUpdate)) return null
-    return releaseNotes[version]?.let { ReleaseNotes(version, it) }
+    val items = releaseNotes[version] ?: releaseIntroPages(version)?.map { it.title }
+    return items?.let { ReleaseNotes(version, it) }
 }
 
 @Composable

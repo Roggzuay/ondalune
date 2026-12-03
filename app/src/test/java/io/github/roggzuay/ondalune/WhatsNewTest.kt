@@ -1,9 +1,14 @@
 package io.github.roggzuay.ondalune
 
+import io.github.roggzuay.ondalune.ui.components.IntroArt
 import io.github.roggzuay.ondalune.ui.components.majorMinor
+import io.github.roggzuay.ondalune.ui.components.releaseIntroPages
 import io.github.roggzuay.ondalune.ui.components.whatsNewToShow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsNewTest {
@@ -26,5 +31,51 @@ class WhatsNewTest {
         assertNull(whatsNewToShow("1.1.0", lastSeen = null, isUpdate = false))
         assertNull(whatsNewToShow("1.1.2", lastSeen = "1.1", isUpdate = true))
         assertNull(whatsNewToShow("1.0.6", lastSeen = null, isUpdate = true))
+    }
+
+    @Test
+    fun updatingTo22ShowsItsPagesOnceAndFreshInstallsStayQuiet() {
+        assertEquals("2.2", whatsNewToShow("2.2.0", lastSeen = "2.1", isUpdate = true)?.version)
+        assertNull(whatsNewToShow("2.2.0", lastSeen = "2.2", isUpdate = true))
+        assertNull(whatsNewToShow("2.2.0", lastSeen = null, isUpdate = false))
+        assertNull(whatsNewToShow("2.2.3", lastSeen = "2.2", isUpdate = true))
+    }
+
+    @Test
+    fun theGitHubBuildExplainsYouTubeMusicThenOffersToSignInOrLater() {
+        val pages = releaseIntroPages("2.2", youTube = true)!!
+        assertEquals(
+            listOf(
+                IntroArt.YOUTUBE_LIBRARY, IntroArt.CATALOG_SEARCH, IntroArt.STREAM_ONLY, IntroArt.YOUTUBE_SIGN_IN,
+                IntroArt.REPORT, IntroArt.ICON
+            ),
+            pages.map { it.art }
+        )
+        assertTrue(pages[0].body.contains("New: YouTube Music"))
+        assertTrue(pages[1].body.contains("aren't in your library"))
+        val streamOnly = pages[2].body
+        assertTrue(streamOnly, streamOnly.contains("never downloads anything from YouTube"))
+        assertTrue(streamOnly, streamOnly.contains("still download"))
+        // Sign in only after reading what it does and doesn't do; later stays possible.
+        assertEquals(listOf(3), pages.indices.filter { pages[it].youTubeSignIn })
+        assertTrue(pages[3].body.contains("Later"))
+        assertTrue(pages[3].body.contains("Settings → Music sources"))
+    }
+
+    @Test
+    fun theBuildsWithoutYouTubeNeverMentionIt() {
+        val pages = releaseIntroPages("2.2", youTube = false)!!
+        assertEquals(listOf(IntroArt.REPORT, IntroArt.ICON), pages.map { it.art })
+        assertTrue(pages.none { it.youTubeSignIn })
+        pages.forEach { assertFalse(it.toString(), (it.title + it.body).contains("YouTube", ignoreCase = true)) }
+    }
+
+    @Test
+    fun onlyReleasesWithPagesGetThem() {
+        assertNull(releaseIntroPages("2.0"))
+        assertNull(releaseIntroPages("2.1"))
+        assertNotNull(releaseIntroPages("2.2"))
+        // 2.0 still has its dialog notes.
+        assertEquals("2.0", whatsNewToShow("2.0.1", lastSeen = "1.8", isUpdate = true)?.version)
     }
 }

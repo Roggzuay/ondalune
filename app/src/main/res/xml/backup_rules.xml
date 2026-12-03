@@ -5,4 +5,7 @@
 <full-backup-content>
     <exclude domain="database" path="." />
     <exclude domain="file" path="ondalune_offline_downloads/" />
+    <exclude domain="file" path="diagnostics/" />
+    <!-- Embedded sign-in may leave browser state if the process is killed before cleanup. -->
+    <exclude domain="root" path="app_webview/" />
 </full-backup-content>

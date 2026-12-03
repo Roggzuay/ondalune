@@ -15,6 +15,8 @@ class OndaluneApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // First, so a crash anywhere after it is kept for the next launch's report.
+        io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.installCrashHandler(this)
         QuickPlayActivity.publishShortcuts(this)
     }
 

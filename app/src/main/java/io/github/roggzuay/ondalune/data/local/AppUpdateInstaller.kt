@@ -63,12 +63,13 @@ object AppUpdateInstaller {
     suspend fun download(context: Context, version: String, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             val dir = updatesDir(context).apply { mkdirs() }
-            val apk = File(dir, "Ondalune-$version.apk")
+            val url = updateApkUrl(version)
+            val apk = File(dir, url.substringAfterLast('/'))
             if (apk.exists()) return@withContext apk
             dir.listFiles()?.forEach { it.delete() } // older updates and unfinished downloads
             val part = File(dir, "${apk.name}.part")
             val request = Request.Builder()
-                .url(updateApkUrl(version))
+                .url(url)
                 .header("User-Agent", "Ondalune (update)")
                 .build()
             http.newCall(request).execute().use { resp ->

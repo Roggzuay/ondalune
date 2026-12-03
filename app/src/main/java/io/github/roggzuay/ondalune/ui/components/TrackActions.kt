@@ -1,6 +1,7 @@
 package io.github.roggzuay.ondalune.ui.components
 
 import io.github.roggzuay.ondalune.data.model.countOf
+import io.github.roggzuay.ondalune.data.model.canDownload
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Edit
@@ -234,7 +235,7 @@ fun TrackOptionsSheet(
             val downloaded = single != null && downloads[single.id]?.isCompleted == true
             if (downloaded) {
                 SheetItem(Icons.Filled.DeleteOutline, "Remove download", "option_remove_download") { run { actions.removeDownload(single!!) } }
-            } else {
+            } else if (tracks.any { it.canDownload }) {
                 SheetItem(Icons.Filled.CloudDownload, if (single != null) "Download" else "Download ${countOf(tracks.size, "track")}", "option_download") {
                     run { actions.download(tracks) }
                 }
@@ -393,7 +394,7 @@ fun CollectionOptionsSheet(
                 val allDownloaded = tracks.all { downloads[it.id]?.isCompleted == true }
                 if (allDownloaded) {
                     SheetItem(Icons.Filled.DeleteOutline, "Remove downloads", "option_remove_download") { run { actions.removeDownloads(tracks) } }
-                } else {
+                } else if (tracks.any { it.canDownload }) {
                     SheetItem(Icons.Filled.CloudDownload, "Download ${countOf(tracks.size, "song")}", "option_download") { run { actions.download(tracks) } }
                 }
                 PlaylistItems(actions, tracks, onNew = { newPlaylistDialog = true }, run = ::run)
@@ -524,7 +525,7 @@ fun SelectionTopBar(selection: TrackSelection, onMore: () -> Unit) {
         IconButton(onClick = { actions.setFavourite(selection.tracks, true); selection.clear() }, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Filled.FavoriteBorder, contentDescription = "Add to favourites")
         }
-        IconButton(onClick = { actions.download(selection.tracks); selection.clear() }, shapes = IconButtonDefaults.shapes()) {
+        if (selection.tracks.any { it.canDownload }) IconButton(onClick = { actions.download(selection.tracks); selection.clear() }, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Filled.CloudDownload, contentDescription = "Download")
         }
         Box {

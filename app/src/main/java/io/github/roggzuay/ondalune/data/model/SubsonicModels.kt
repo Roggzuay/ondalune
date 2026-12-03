@@ -27,7 +27,11 @@ data class SubsonicServerConfig(
 )
 
 /** Where a library comes from. Stored by name on [SubsonicServerConfig.sourceType]. */
-enum class SourceType(val label: String) { SUBSONIC("OpenSubsonic"), JELLYFIN("Jellyfin"), LOCAL("This phone") }
+enum class SourceType(val label: String) {
+    SUBSONIC("OpenSubsonic"), JELLYFIN("Jellyfin"), LOCAL("This phone"),
+    /** The GitHub build only ([io.github.roggzuay.ondalune.ytm.YouTubeMusic.AVAILABLE]). */
+    YOUTUBE_MUSIC("YouTube Music")
+}
 
 val SubsonicServerConfig.source: SourceType
     get() = SourceType.entries.find { it.name == sourceType } ?: SourceType.SUBSONIC
@@ -40,6 +44,15 @@ const val LOCAL_TRACK_PREFIX = "local:"
 
 /** A song from this phone's own storage (always playable offline, never downloaded). */
 val SubsonicTrack.isOnDevice: Boolean get() = id.startsWith(LOCAL_TRACK_PREFIX)
+
+/** Track ids from YouTube Music start with this. */
+const val YOUTUBE_TRACK_PREFIX = "ytm:"
+
+/** A song streamed from YouTube Music. It plays online only: Ondalune never downloads it. */
+val SubsonicTrack.isFromYouTube: Boolean get() = id.startsWith(YOUTUBE_TRACK_PREFIX)
+
+/** Whether a download button belongs on this song: server songs only, never this phone's or YouTube's. */
+val SubsonicTrack.canDownload: Boolean get() = !isOnDevice && !isFromYouTube
 
 /**
  * Song details changed in the app. Kept apart from the synced library, so a sync never undoes them,
@@ -700,8 +713,9 @@ enum class AppIconPreviewFrameShape(val label: String) {
 }
 
 /**
- * Launcher icons: a crescent moon cradling a waveform. Moonlight is the shaded main icon; the
- * "Minimal" ones are flat two-tone tiles for light, grey and dark home screens.
+ * Launcher icons: the Lunar O, a disc whose opening ends in a wave. Moonlight is the main icon,
+ * on black with two faint record grooves; the "Minimal" ones are flat two-tone tiles for light,
+ * grey and dark home screens.
  * Every variant ships a monochrome layer, so Android 13+ themed icons work with any of them.
  */
 enum class AppIconVariant(
@@ -714,10 +728,10 @@ enum class AppIconVariant(
 ) {
     // Launcher alias names are permanent: renaming one drops the icon from home screens on
     // update. Moonlight keeps 1.0.0's default alias name for that reason.
-    MOONLIGHT("Moonlight", "Moonlight", "White moon and waveform on black", "#E8E8EC", "io.github.roggzuay.ondalune.LauncherAliasDusk"),
-    PAPER("Paper", "Paper", "Black moon and waveform on white", "#0E0E10", "io.github.roggzuay.ondalune.LauncherAliasPaper", isMinimal = true),
-    SLATE("Slate", "Slate", "Charcoal moon and waveform on grey", "#2A2B2F", "io.github.roggzuay.ondalune.LauncherAliasSlate", isMinimal = true),
-    GRAPHITE("Graphite", "Graphite", "Grey moon and waveform on graphite", "#A3A4A9", "io.github.roggzuay.ondalune.LauncherAliasGraphite", isMinimal = true)
+    MOONLIGHT("Moonlight", "Moonlight", "White Lunar O and record grooves on black", "#E8E8EC", "io.github.roggzuay.ondalune.LauncherAliasDusk"),
+    PAPER("Paper", "Paper", "Black Lunar O on white", "#0E0E10", "io.github.roggzuay.ondalune.LauncherAliasPaper", isMinimal = true),
+    SLATE("Slate", "Slate", "Charcoal Lunar O on grey", "#2A2B2F", "io.github.roggzuay.ondalune.LauncherAliasSlate", isMinimal = true),
+    GRAPHITE("Graphite", "Graphite", "Grey Lunar O on graphite", "#A3A4A9", "io.github.roggzuay.ondalune.LauncherAliasGraphite", isMinimal = true)
 }
 
 data class PlayerCustomizationSettings(
@@ -917,8 +931,16 @@ data class PingDiagnosticResult(
     val serverType: String = "",
     val apiVersion: String = "1.16.1",
     val openSubsonicExtensions: List<String> = emptyList(),
-    val latencyMs: Long = 0L
-)
+    val latencyMs: Long = 0L,
+    /** The source this result is about, or 0 for one that wasn't kept (a refused new server). */
+    val serverId: Long = 0L
+) {
+    /** Whether this result belongs beside [server]'s name, rather than another source's. */
+    fun isAbout(server: SubsonicServerConfig) = serverId == server.id
+
+    /** About [server] in use, or a refused new server, which only the in-use card can show. */
+    fun showsWith(activeServer: SubsonicServerConfig) = serverId == 0L || isAbout(activeServer)
+}
 
 /**
  * Honest lyrics availability state for OpenSubsonic tracks:

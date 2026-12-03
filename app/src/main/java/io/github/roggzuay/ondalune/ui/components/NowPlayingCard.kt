@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.ui.theme.ArtworkPalette
 import io.github.roggzuay.ondalune.ui.theme.cornerShape
@@ -153,7 +152,7 @@ fun writeShareableCard(context: Context, bitmap: Bitmap, name: String): android.
     }.isSuccess
     if (!written) return null
     return runCatching {
-        FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+        io.github.roggzuay.ondalune.data.local.ShareFileProvider.uriFor(context, file)
     }.getOrNull()
 }
 

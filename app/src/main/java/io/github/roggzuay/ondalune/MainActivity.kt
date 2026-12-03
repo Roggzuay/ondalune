@@ -101,6 +101,28 @@ object DisplayRefreshRateSelector {
     }
 }
 
+/** How a start of [MainActivity] opens: with the launch intro, or straight on what was asked for. */
+enum class LaunchRoute { INTRO, STRAIGHT }
+
+/**
+ * Only the app icon (and "open the music player", which means the same) plays the intro. A song
+ * file, a link, a notification or a widget tap opens what it points at with nothing in between.
+ * Notifications and widgets send explicit intents with no action, so anything that isn't a plain
+ * MAIN or MUSIC_PLAYER start goes straight.
+ */
+internal fun launchRouteFor(intent: Intent?): LaunchRoute {
+    if (intent == null) return LaunchRoute.INTRO
+    if (intent.data != null) return LaunchRoute.STRAIGHT
+    if (intent.getBooleanExtra(io.github.roggzuay.ondalune.data.update.UpdateNotifier.EXTRA_SHOW_UPDATE, false) ||
+        intent.getBooleanExtra(io.github.roggzuay.ondalune.widget.OndaluneMediaBridge.EXTRA_OPEN_LYRICS, false)
+    ) return LaunchRoute.STRAIGHT
+    @Suppress("DEPRECATION")
+    return when (intent.action) {
+        Intent.ACTION_MAIN, android.provider.MediaStore.INTENT_ACTION_MUSIC_PLAYER -> LaunchRoute.INTRO
+        else -> LaunchRoute.STRAIGHT
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private var preferMaxRefreshRateFlag: Boolean = true
     /** Bumped when the widget's lyric lines are tapped; the shell then opens the player on Lyrics. */
@@ -121,11 +143,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Dissolve the system splash into the in-app intro, whose first frame draws the moon in
-        // the same place; the intro starts moving once the splash is gone.
+        // Decided before the first frame, so a notification, file or link never sees the intro.
+        // A restored task can be the first activity in a new process, too.
+        OndaluneLaunchIntroTracker.onRoute(launchRouteFor(intent))
+        // Hand the system splash to the in-app intro: its first frame draws the icon where the
+        // splash has it, so the splash comes off without a visible change and the rings start
+        // from the icon's own grooves. With nothing to hand over, the splash just goes.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splash ->
-                splash.animate().alpha(0f).setDuration(160L).withEndAction {
+                if (!OndaluneLaunchIntroTracker.introPending()) {
+                    splash.remove()
+                    OndaluneLaunchIntroTracker.splashGone.value = true
+                    return@setOnExitAnimationListener
+                }
+                OndaluneLaunchIntroTracker.splashExiting.value = true
+                splash.iconView?.takeIf { it.width > 0 && it.height > 0 }?.let { icon ->
+                    val at = IntArray(2).also(icon::getLocationInWindow)
+                    OndaluneLaunchIntroTracker.splashIcon.value = android.graphics.RectF(
+                        at[0].toFloat(), at[1].toFloat(), (at[0] + icon.width).toFloat(), (at[1] + icon.height).toFloat()
+                    )
+                }
+                // The intro has already drawn the same picture underneath (this runs after the
+                // first frame), so the splash can go now. The short cross-fade hides any sub-pixel
+                // difference in how the launcher rasterised the icon.
+                splash.animate().alpha(0f).setDuration(90L).withEndAction {
                     splash.remove()
                     OndaluneLaunchIntroTracker.splashGone.value = true
                 }.start()
@@ -188,6 +229,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        // A notification tapped while the intro plays ends it; it never plays again in this process.
+        OndaluneLaunchIntroTracker.onRoute(launchRouteFor(intent))
         consumeOpenedFile(intent)
         consumeOpenLyrics(intent)
     }

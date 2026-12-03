@@ -24,6 +24,10 @@ class LibrarySyncWorker(context: Context, params: WorkerParameters) : CoroutineW
             repository.syncServerCatalog(server)
             ArtworkStore.saveAll(applicationContext, repository.tracksOf(server))
         }
+        repository.companionSources().forEach { server ->
+            repository.syncServerCatalog(server)
+            ArtworkStore.saveAll(applicationContext, repository.tracksOf(server))
+        }
         val reader = FolderReader(applicationContext)
         repository.localFolders().forEach { repository.scanLocalFolder(it, reader) }
         return Result.success()

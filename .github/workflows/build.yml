@@ -27,11 +27,11 @@ jobs:
       - name: Unit
         run: |
           ./gradlew testDebugUnitTest -PtestStage=unit --no-configuration-cache
-          ./gradlew testDebugUnitTest -PtestStage=unit -Pondalune.cast=false --no-configuration-cache
+          ./gradlew testDebugUnitTest -PtestStage=unit -Pondalune.selfUpdate=false --no-configuration-cache
       - name: Integration
         run: |
           ./gradlew testDebugUnitTest -PtestStage=integration --no-configuration-cache
-          ./gradlew testDebugUnitTest -PtestStage=integration -Pondalune.cast=false --no-configuration-cache
+          ./gradlew testDebugUnitTest -PtestStage=integration -Pondalune.selfUpdate=false --no-configuration-cache
       - name: Enable KVM for device tests
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -58,15 +58,17 @@ jobs:
           # the logcat that explains a failure have to be one statement.
           script: |
             adb logcat -c || true
-            ./gradlew connectedDebugAndroidTest --no-configuration-cache && ./gradlew connectedDebugAndroidTest -Pondalune.cast=false --no-configuration-cache; rc=$?; adb logcat -d > e2e-logcat.txt || true; exit $rc
+            ./gradlew connectedDebugAndroidTest --no-configuration-cache && ./gradlew connectedDebugAndroidTest -Pondalune.selfUpdate=false --no-configuration-cache; rc=$?; adb logcat -d > e2e-logcat.txt || true; exit $rc
       - name: Performance (100 ms for a warm index of 10,000 songs)
-        run: ./gradlew testDebugUnitTest -PtestStage=perf --no-configuration-cache
-      - name: Ship — build and lint both distributions
+        run: |
+          ./gradlew testDebugUnitTest -PtestStage=perf --no-configuration-cache
+          ./gradlew testDebugUnitTest -PtestStage=perf -Pondalune.selfUpdate=false --no-configuration-cache
+      - name: Ship — build and lint all distributions
         run: |
           mkdir -p artifacts
           ./gradlew lintDebug assembleDebug --no-configuration-cache
           cp app/build/outputs/apk/debug/app-debug.apk artifacts/ondalune-debug.apk
-          ./gradlew lintDebug assembleDebug -Pondalune.cast=false --no-configuration-cache
+          ./gradlew lintDebug assembleDebug -Pondalune.selfUpdate=false --no-configuration-cache
           cp app/build/outputs/apk/debug/app-debug.apk artifacts/ondalune-fdroid-debug.apk
       - name: Ship — retain verified APKs
         uses: actions/upload-artifact@v4

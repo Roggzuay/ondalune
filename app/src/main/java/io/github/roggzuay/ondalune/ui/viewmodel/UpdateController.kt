@@ -239,7 +239,7 @@ class UpdateController(
                 _rollback.value = RollbackState.Failed(version, "This download isn't signed by Ondalune, so it was left alone.")
                 return@launch
             }
-            val name = "Ondalune-$version.apk"
+            val name = io.github.roggzuay.ondalune.data.network.updateApkUrl(version).substringAfterLast('/')
             _rollback.value = if (withContext(Dispatchers.IO) { AppUpdateInstaller.saveToDownloads(app, apk, name) }) {
                 RollbackState.Saved(version, name)
             } else {

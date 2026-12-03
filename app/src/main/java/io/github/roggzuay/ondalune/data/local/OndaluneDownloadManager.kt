@@ -10,6 +10,9 @@ import io.github.roggzuay.ondalune.data.model.OfflineStorageSummary
 import io.github.roggzuay.ondalune.data.model.SubsonicDownloadEntity
 import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
+import io.github.roggzuay.ondalune.data.model.SourceType
+import io.github.roggzuay.ondalune.data.model.source
+import io.github.roggzuay.ondalune.data.model.canDownload
 import io.github.roggzuay.ondalune.data.network.OpenSubsonicClient
 import java.io.File
 import java.io.FileOutputStream
@@ -136,6 +139,8 @@ class OndaluneDownloadManager(
         track: SubsonicTrack,
         speedLimit: DownloadSpeedLimit = DownloadSpeedLimit.UNLIMITED
     ): Job {
+        // YouTube Music songs stream only; nothing from YouTube is ever saved to the phone.
+        if (!track.canDownload || server.source == SourceType.YOUTUBE_MUSIC) return Job().apply { complete() }
         val key = downloadKeyFor(server.id, track.id)
         activeJobs[key]?.cancel()
         batch[key] = track.title to 0
@@ -190,6 +195,10 @@ class OndaluneDownloadManager(
         /** False while retries remain: a failure then stays out of the notification's count. */
         lastTry: Boolean = true
     ): SubsonicDownloadEntity = withContext(Dispatchers.IO) {
+        // Every path to a download ends here, so the YouTube rule holds for resumes and retries too.
+        if (!track.canDownload || server.source == SourceType.YOUTUBE_MUSIC) {
+            return@withContext newEntity(server, track).copy(status = OfflineDownloadState.FAILED.name, errorMessage = STREAM_ONLY)
+        }
         val key = downloadKeyFor(server.id, track.id)
         val initialEntity = newEntity(server, track)
         val targetFile = File(initialEntity.localFilePath)
@@ -565,3 +574,6 @@ const val RETRYING = "Couldn't download, trying again soon"
 
 /** Shown under a download that waits for the phone to get a connection. */
 const val WAITING_FOR_NETWORK = "Waiting for a connection"
+
+/** Why a YouTube Music song has no download: it streams only. */
+const val STREAM_ONLY = "YouTube Music songs stream only"

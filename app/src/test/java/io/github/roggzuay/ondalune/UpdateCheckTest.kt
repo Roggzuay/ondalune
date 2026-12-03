@@ -63,4 +63,21 @@ class UpdateCheckTest {
         assertEquals(listOf("One", "Two"), releaseNoteItems("- One\r\n* Two\r\n"))
         assertEquals(emptyList<String>(), releaseNoteItems(""))
     }
+
+    @Test
+    fun everyReleaseUpdatesFromOneApkName() {
+        // One GitHub APK per release, YouTube Music included from 2.2.0: updates and going back
+        // to an older release fetch the same name.
+        listOf("1.0.0", "2.1.1", "2.2.0", "2.2.1-preview").forEach {
+            assertEquals(
+                "https://github.com/Roggzuay/ondalune/releases/download/v$it/Ondalune-$it.apk",
+                io.github.roggzuay.ondalune.data.network.updateApkUrl(it)
+            )
+        }
+    }
+
+    @Test
+    fun noBuildAsksForAnOndalunePlusApk() {
+        assertFalse(io.github.roggzuay.ondalune.data.network.updateApkUrl("2.2.0").contains("plus"))
+    }
 }

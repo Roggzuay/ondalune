@@ -1,6 +1,24 @@
 package io.github.roggzuay.ondalune.ui.screens
 
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import io.github.roggzuay.ondalune.ui.theme.LocalReducedMotion
 import io.github.roggzuay.ondalune.data.model.countOf
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.animation.AnimatedContent
@@ -9,6 +27,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -92,6 +112,13 @@ import androidx.compose.ui.unit.dp
 import io.github.roggzuay.ondalune.data.model.OfflineDownloadState
 import io.github.roggzuay.ondalune.ui.theme.cornerShape
 import io.github.roggzuay.ondalune.ui.viewmodel.LibraryFilters
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.roggzuay.ondalune.data.model.SourceType
+import io.github.roggzuay.ondalune.ui.viewmodel.LibrarySourceChoice
 import io.github.roggzuay.ondalune.data.model.OfflineSummary
 
 /**
@@ -294,6 +321,8 @@ private fun SearchRow(query: String, onQueryChange: (String) -> Unit, onSubmit: 
 @Composable
 fun LibraryFilterSheet(
     filters: LibraryFilters,
+    /** The library's sources; with more than one, the sheet offers to show just one of them. */
+    sources: List<LibrarySourceChoice>,
     /** What plays without a connection, for the Downloaded switch. */
     offline: OfflineSummary,
     serverName: String,
@@ -302,7 +331,6 @@ fun LibraryFilterSheet(
     onChange: (LibraryFilters) -> Unit,
     onSync: () -> Unit,
     onSwitchServer: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -310,14 +338,21 @@ fun LibraryFilterSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp)) {
                 Icon(Icons.Filled.FilterList, contentDescription = null)
                 Spacer(Modifier.width(16.dp))
                 Text("Library filter", style = MaterialTheme.typography.headlineSmall)
             }
 
-            Surface(shape = cornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            if (sources.size > 1) {
+                SourcePicker(sources, filters.onlySourceId?.takeIf { id -> sources.any { it.id == id } }) {
+                    onChange(filters.copy(onlySourceId = it))
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            Surface(modifier = Modifier.fillMaxWidth().testTag("filter_switches"), shape = cornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column {
                     FilterSwitchRow(
                         "Downloaded",
@@ -366,14 +401,99 @@ fun LibraryFilterSheet(
                     Spacer(Modifier.width(6.dp))
                     Text("Downloads")
                 }
-                TextButton(onClick = onOpenSettings, shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Settings")
-                }
             }
         }
     }
+}
+
+/**
+ * Which sources the library shows: every one, or just one (only the server, only YouTube Music).
+ * Home, Library, search and Playlists all follow it; nothing is removed, and it stays until changed.
+ */
+@Composable
+private fun SourcePicker(sources: List<LibrarySourceChoice>, selected: Long?, onSelect: (Long?) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var width by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val current = sources.firstOrNull { it.id == selected }
+    val name = current?.name ?: "Everything"
+    val songs = current?.songCount ?: sources.sumOf { it.songCount }
+    val turn by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (LocalReducedMotion.current) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "librarySourceArrow"
+    )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth()) {
+            Surface(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth().onSizeChanged { width = it.width }.testTag("filter_source_picker")
+                    .semantics { stateDescription = "$name, ${if (expanded) "expanded" else "collapsed"}" },
+                shape = cornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(current?.kind?.icon ?: Icons.Filled.LibraryMusic, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Show music from", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$name · ${countOf(songs, "song")}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.rotate(turn))
+                }
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.width(with(density) { width.toDp() })
+            ) {
+                SourceMenuItem("Everything", sources.sumOf { it.songCount }, Icons.Filled.LibraryMusic, selected == null, "all") {
+                    expanded = false
+                    onSelect(null)
+                }
+                sources.forEach { source ->
+                    SourceMenuItem(source.name, source.songCount, source.kind.icon, selected == source.id, source.id.toString()) {
+                        expanded = false
+                        onSelect(source.id)
+                    }
+                }
+            }
+        }
+        Text(
+            current?.let { "Home, Library and Playlists show only ${it.name}." }
+                ?: "Home, Library and Playlists mix every source.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+private val SourceType.icon: ImageVector
+    get() = when (this) {
+        SourceType.YOUTUBE_MUSIC -> Icons.Filled.SmartDisplay
+        SourceType.LOCAL -> Icons.Filled.PhoneAndroid
+        else -> Icons.Filled.Dns
+    }
+
+@Composable
+private fun SourceMenuItem(name: String, songs: Int, icon: ImageVector, selected: Boolean, tag: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        onClick = onClick,
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        trailingIcon = { if (selected) Icon(Icons.Filled.Check, contentDescription = null) },
+        text = {
+            Column {
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(countOf(songs, "song"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        modifier = Modifier.testTag("filter_source_$tag").semantics { this.selected = selected }
+    )
 }
 
 @Composable

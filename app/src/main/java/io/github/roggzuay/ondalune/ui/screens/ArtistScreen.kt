@@ -5,6 +5,7 @@ import io.github.roggzuay.ondalune.ui.components.HoldTarget
 import androidx.compose.foundation.combinedClickable
 import io.github.roggzuay.ondalune.data.model.countOf
 import io.github.roggzuay.ondalune.data.model.isOnDevice
+import io.github.roggzuay.ondalune.data.model.canDownload
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.WindowInsets
@@ -460,7 +461,7 @@ private fun ArtistActions(
             )
         }
         // Songs already on the phone (its own music) have nothing to download.
-        val remoteTracks = remember(tracks) { tracks.filterNot { it.isOnDevice } }
+        val remoteTracks = remember(tracks) { tracks.filter { it.canDownload } }
         if (actions != null && remoteTracks.isNotEmpty()) {
             val status = remember(remoteTracks, downloads) { downloadStatusOf(remoteTracks.map { downloads[it.id] }) }
             DownloadButton(

@@ -255,6 +255,18 @@
                 android:resource="@xml/update_paths" />
         </provider>
 
+        <!-- Sharing a now-playing card or a diagnostic report. Kept in every build, unlike the
+             updater's provider above. -->
+        <provider
+            android:name=".data.local.ShareFileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
+
         <!-- Ondalune Dynamic Material 3 Expressive Home Screen Widget -->
         <receiver
             android:name=".widget.OndaluneAppWidgetProvider"
