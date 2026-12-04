@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2 (2026-12-04)
+
+### Fixed
+- The opening stuttered and was over almost before it began. It now waits until the app is drawing smoothly before the rings move (the icon holds still meanwhile, just as the splash left it), takes about 1.8 seconds instead of 1.1, and the library sync and folder rescan wait until it has finished instead of running under it.
+
 ## 2.2.1 (2026-12-03)
 
 ### New

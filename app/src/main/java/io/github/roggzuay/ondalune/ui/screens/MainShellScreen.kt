@@ -217,6 +217,12 @@ object OndaluneLaunchIntroTracker {
     val playing = MutableStateFlow(false)
 
     /**
+     * True once this start's intro is over, or it was decided there is none. Launch work that
+     * would stutter the intro (the library sync, the folder rescan) waits for it.
+     */
+    val settled = MutableStateFlow(false)
+
+    /**
      * True when this start came from a notification, a widget, a file or a link: nothing goes on
      * top of what it asked for (no intro, release pages or crash question). Those wait for an
      * open from the app icon.
@@ -229,6 +235,7 @@ object OndaluneLaunchIntroTracker {
         if (straight) {
             hasShownInProcess = true
             playing.value = false
+            settled.value = true
             splashGone.value = true
         }
     }
@@ -236,9 +243,13 @@ object OndaluneLaunchIntroTracker {
     fun shouldPlayIntroOnColdStart(reducedMotion: Boolean): Boolean {
         if (reducedMotion) {
             hasShownInProcess = true
+            settled.value = true
             return false
         }
-        if (hasShownInProcess) return false
+        if (hasShownInProcess) {
+            settled.value = true
+            return false
+        }
         hasShownInProcess = true
         playing.value = true
         return true
@@ -250,6 +261,7 @@ object OndaluneLaunchIntroTracker {
     fun markCompleted() {
         hasShownInProcess = true
         playing.value = false
+        settled.value = true
     }
 
     fun hasCompletedInProcess(): Boolean = hasShownInProcess
@@ -257,6 +269,7 @@ object OndaluneLaunchIntroTracker {
     fun resetForTesting() {
         hasShownInProcess = false
         playing.value = false
+        settled.value = false
         straightToDestination.value = false
         splashIcon.value = null
         splashExiting.value = false
@@ -1926,7 +1939,40 @@ private const val SPLASH_CALLBACK_WAIT_MS = 900L
 private const val SPLASH_EXIT_WAIT_MS = 1_500L
 
 /**
- * Launch intro, once per cold start from the app icon (~1.1 s). Its first frame is the splash:
+ * The intro's timeline, about 1.8 s. The rings take their time and settle, the name arrives
+ * while they are still travelling, and the intro lingers a moment before it fades.
+ */
+internal const val INTRO_RINGS_MS = 1_200
+internal const val INTRO_WORD_DELAY_MS = 360L
+internal const val INTRO_WORD_MS = 520
+internal const val INTRO_HOLD_MS = 160L
+internal const val INTRO_EXIT_MS = 420
+
+/** Rings ease out like something set down rather than thrown. */
+private val IntroRingEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Longest the still splash picture waits for the app to draw at an even pace. */
+private const val INTRO_STEADY_WAIT_MS = 450L
+
+/** Slower than this between frames is a stutter (60 Hz is 16.7 ms; this allows half a frame over). */
+private const val INTRO_STEADY_FRAME_NS = 25_000_000L
+
+/**
+ * Suspends until [count] frames in a row arrive no further apart than [INTRO_STEADY_FRAME_NS],
+ * [frameTime] giving each frame's time.
+ */
+internal suspend fun awaitSteadyFrames(count: Int = 4, frameTime: suspend () -> Long) {
+    var last = frameTime()
+    var steady = 0
+    while (steady < count) {
+        val now = frameTime()
+        steady = if (now - last <= INTRO_STEADY_FRAME_NS) steady + 1 else 0
+        last = now
+    }
+}
+
+/**
+ * Launch intro, once per cold start from the app icon (~1.8 s). Its first frame is the splash:
  * the Lunar O and its two grooves at the same centre and scale on the same colour. The grooves
  * then expand and fade once as rings, the wordmark fades in whole, and the intro fades to reveal
  * the app.
@@ -1972,15 +2018,19 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
             }
             withTimeoutOrNull(SPLASH_EXIT_WAIT_MS) { OndaluneLaunchIntroTracker.splashGone.first { it } }
         }
+        // The first frames after a cold start come unevenly while Home is put together underneath;
+        // rings started then stutter. This frame is the splash's own picture, so holding it a
+        // moment longer can't be seen, and the rings start once frames come evenly.
+        withTimeoutOrNull(INTRO_STEADY_WAIT_MS) { awaitSteadyFrames { withFrameNanos { it } } }
         coroutineScope {
-            launch { rings.animateTo(1f, tween(760, easing = LinearOutSlowInEasing)) }
+            launch { rings.animateTo(1f, tween(INTRO_RINGS_MS, easing = IntroRingEasing)) }
             launch {
-                delay(200L)
-                word.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                delay(INTRO_WORD_DELAY_MS)
+                word.animateTo(1f, tween(INTRO_WORD_MS, easing = FastOutSlowInEasing))
             }
         }
-        delay(140L)
-        exit.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+        delay(INTRO_HOLD_MS)
+        exit.animateTo(1f, tween(INTRO_EXIT_MS, easing = FastOutSlowInEasing))
         onFinished()
     }
 

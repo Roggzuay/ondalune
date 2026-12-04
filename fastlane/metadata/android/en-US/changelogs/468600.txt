@@ -1,0 +1,1 @@
+A smoother, slower opening: the rings start once the app is drawing evenly, take about 1.8 seconds, and the library sync waits until they have finished.

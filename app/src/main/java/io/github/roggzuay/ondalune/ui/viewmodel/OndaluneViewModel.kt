@@ -1345,6 +1345,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             _pingDiagnostic.value = repository.pingAndInspect(activeServer).copy(serverId = activeServer.id)
             val lastFull = prefs.getLong(PREF_FULL_SYNC_AT + activeServer.id, 0L)
             if (shouldSyncOnLaunch(lastFull, activeServer.isDemoServer)) {
+                afterLaunchIntro()
                 triggerQuickSync(activeServer)
             }
         }
@@ -1356,7 +1357,10 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
                 _statusBanner.value = "Music on this phone now comes from folders you pick: add them in Settings → Music sources"
             }
             // Songs added, changed or removed while the app was closed.
-            if (settings.customization.value.rescanFoldersOnLaunch) musicFolders.scanFolders(repository.localFolders())
+            if (settings.customization.value.rescanFoldersOnLaunch) {
+                afterLaunchIntro()
+                musicFolders.scanFolders(repository.localFolders())
+            }
         }
         viewModelScope.launch {
             tracks.collect { list ->
@@ -2239,6 +2243,16 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Downloads cut off when the app last closed pick up again, in their old queue order. */
+    /**
+     * Waits for the launch intro to be over, so a sync or a rescan doesn't make it stutter. Never
+     * longer than [LAUNCH_INTRO_WAIT_MS]: work isn't held back by an intro that never reports.
+     */
+    private suspend fun afterLaunchIntro() {
+        withTimeoutOrNull(LAUNCH_INTRO_WAIT_MS) {
+            io.github.roggzuay.ondalune.ui.screens.OndaluneLaunchIntroTracker.settled.first { it }
+        }
+    }
+
     private suspend fun resumeInterruptedDownloads(server: SubsonicServerConfig) {
         val interrupted = downloadManager.interruptedDownloads(server.id).sortedBy { it.updatedAtMs }
         if (interrupted.isEmpty()) return
@@ -2546,6 +2560,9 @@ data class LibraryFilters(
 /** A source in the library, as the filter sheet offers it. */
 data class LibrarySourceChoice(val id: Long, val name: String, val kind: SourceType, val songCount: Int)
 private const val PREF_FULL_SYNC_AT = "full_library_sync_at_"
+
+/** Longest launch work waits for the intro (about 1.8 s, after the splash). */
+internal const val LAUNCH_INTRO_WAIT_MS = 4_000L
 private const val PREF_DOWNLOADS_HINT_SEEN = "hint_downloads_seen"
 private const val PREF_LAST_BACKUP = "last_backup_at"
 
