@@ -1,12 +1,12 @@
 package io.github.roggzuay.ondalune
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.espresso.Espresso.pressBack
 import io.github.roggzuay.ondalune.data.local.OndaluneDatabase
 import io.github.roggzuay.ondalune.data.model.SourceType
 import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
@@ -69,7 +69,14 @@ class SourceFilterE2ETest {
             }
         }
         fun libraryShows(serverSong: Boolean, musicSong: Boolean) {
-            pressBack()
+            // Dismiss the Compose sheet itself: Espresso's global Back waits on the
+            // unfocused activity window while the sheet's dialog owns focus in CI.
+            compose.onNodeWithContentDescription("Close sheet")
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("filter_source_picker").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("filter_source_picker").assertDoesNotExist()
             compose.onNodeWithTag("nav_tab_library").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("library_collection_list").fetchSemanticsNodes().isNotEmpty()
