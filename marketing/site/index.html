@@ -25,7 +25,6 @@
 <link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
 <link rel="stylesheet" href="assets/layout/layout.css">
 <link rel="stylesheet" href="assets/icons/icon.css">
-<link rel="stylesheet" href="assets/diagrams/diagram.css">
 <style>
 :root {
   --p-bg: #0a0d14; --p-surface: #131824; --p-ink: #e9edf3; --p-muted: #8891a1;
@@ -71,38 +70,27 @@
     .app > .app__pane--list { display: none; }
     .app > .app__pane + .app__pane { border-top: 0; }
   }
-  /* inside #sound's frame: the capture rises out of the frame's foot */
-  #sound .stage img { display: block; width: 260px; height: auto; border-radius: 14px; }
-  /* inside #colour: the four screens on the column lines, one ratio, no frame of their own */
-  #colour .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-4); }
-  #colour .shots { height: 100%; align-items: stretch; }
-  #colour .shots img { display: block; width: 100%; height: 100%; min-height: 300px; max-height: 700px; object-fit: cover; object-position: 50% 0; border-radius: 14px; }
+  /* inside #sound's frame: the whole speed and pitch sheet, centred, ending on its last card */
+  #sound .frame { padding: clamp(var(--s-5), 4vw, var(--s-7)) var(--s-4); }
+  #sound .frame img { display: block; width: min(320px, 100%); height: auto; border-radius: 18px; box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.6); }
+  /* inside #colour: the four screens whole, never cut; two by two on a phone */
+  #colour .shots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); align-items: start; align-self: center; }
+  #colour .shots img { display: block; width: 100%; height: auto; aspect-ratio: 604 / 1342; border-radius: 14px; }
+  @media (max-width: 639px) { #colour .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); } }
   /* the privacy facts read as a list, not a block */
   #open .plain-list { margin-top: var(--s-5); }
   #open .plain-list li + li { margin-top: var(--s-3); }
   /* the statement moment sets its sub in --muted; body text needs 7:1, so it takes the ink */
   #open .mo-la__sub { color: var(--ink); }
-  /* the settings screen in the FAQ's left column, cut by the column's foot */
-  #faq .faq__shot { position: relative; margin-top: var(--s-6); height: 420px; overflow: hidden; border-radius: var(--r-md); }
-  #faq .faq__shot img { position: absolute; top: 0; left: 0; width: 210px; height: auto; border-radius: 12px; }
-  @media (max-width: 1023px) { #faq .faq__shot { height: 200px; margin-top: var(--s-5); } #faq .faq__shot img { width: 150px; } }
-  @media (max-width: 639px) { #faq .faq__shot { height: 132px; margin-top: var(--s-4); } #faq .faq__shot img { width: 108px; } }
-  /* inside #sources: the diagram fills its panel */
-  #sources .panel { --p-h: 430px; height: 430px; min-height: 0; margin-top: var(--s-7); padding: 0; overflow: hidden; }
-  #sources .dg { width: 100%; height: 100%; }
-  @media (max-width: 1023px) { #sources .panel { height: 380px; } }
-  @media (max-width: 639px) { #sources .panel { height: 320px; } }
-  /* the 2x2's panels, one height for the group */
-  /* the capture rises from the panel's foot and is cut by it, never stretching the panel */
-  #yours .panel { --p-h: 172px; position: relative; overflow: hidden; }
-  #yours .panel .stage { position: absolute; inset: 0; }
-  #yours .panel img { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); width: 150px; height: auto; border-radius: 12px; }
-  /* a different placement in each of the four panels */
-  #yours .card:nth-of-type(2) .panel img { left: auto; right: 32px; transform: none; top: 34px; }
-  #yours .card:nth-of-type(3) .panel img { left: 32px; transform: none; top: 44px; width: 134px; }
-  #yours .card:nth-of-type(4) .panel img { left: auto; right: 24px; transform: none; top: 16px; width: 164px; }
-  @media (max-width: 1279px) { #yours .panel { --p-h: 168px; } #yours .panel img { width: 132px; top: 20px; } }
-  @media (max-width: 639px) { #yours .panel { --p-h: 148px; } #yours .panel img { width: 116px; } }
+  /* inside #sources: one labelled cell per kind of source, four across, two on a phone */
+  #sources .ic-grid { margin-top: var(--s-7); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #sources .ic-cell { gap: var(--s-3); padding: var(--s-5); }
+  #sources .ic-cell__note { font-size: var(--t-small, 14px); color: var(--accent); margin-top: var(--s-1); }
+  @media (max-width: 1023px) { #sources .ic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 479px) { #sources .ic-grid { grid-template-columns: minmax(0, 1fr); } }
+  /* the 2x2's panels: the one control each card names, whole, at one ratio */
+  #yours .panel { --p-h: auto; min-height: 0; padding: 0; overflow: hidden; background: #121318; }
+  #yours .panel img { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 840; }
 </style>
 </head>
 <body>
@@ -175,7 +163,7 @@
           <p><a class="link" href="#faq">See the formats it reads</a></p>
         </div>
         <div class="frame frame--split span-6 start-7">
-          <div class="stage stage--fade-b"><img src="img/speed-pitch.jpg" alt="The speed and pitch panel in Ondalune, set to 0.94 times with the semitone readout under it" width="520" height="1062" loading="lazy"></div>
+          <img src="img/speed-pitch.jpg" alt="Ondalune's speed and pitch sheet, set to 0.90 times with the pitch held at 1.00, above its three pitch modes" width="520" height="1054" loading="lazy">
         </div>
       </div>
     </div>
@@ -216,25 +204,26 @@
     <div class="wrap">
       <div class="grid">
         <h2 id="sources-h" class="span-5">Your server, and this phone</h2>
-        <p class="span-6 start-7">Add more than one server and switch between them. Folders you pick on the phone join the same library, and play without a connection.</p>
+        <p class="span-6 start-7">Add more than one server and switch between them. Folders you pick on the phone join the same library, and the library filter shows one source or all of them together.</p>
       </div>
-      <div class="panel panel--flush">
-        <div class="dg" data-dg-still data-diagram><script type="application/json">{
-          "layout": "fanin",
-          "motion": {"pulse": "none"},
-          "ground": "none",
-          "alt": "Navidrome, Jellyfin, any Subsonic server and folders on the phone feed one library, which Ondalune plays.",
-          "sources": [
-            {"label": "Navidrome", "icon": "ui:server", "sub": "Subsonic API"},
-            {"label": "Jellyfin", "icon": "si:jellyfin", "sub": "Sign-in token"},
-            {"label": "Gonic", "icon": "ui:server", "sub": "Subsonic API"},
-            {"label": "Airsonic", "icon": "ui:server", "sub": "Subsonic API"},
-            {"label": "This phone", "icon": "ui:folder", "sub": "Folders you pick"}
-          ],
-          "target": {"label": "One library", "icon": "ui:library-big"},
-          "then": {"label": "Ondalune", "icon": "ui:play", "meta": "offline too"}
-        }</script></div>
-      </div>
+      <ul class="ic-grid ic-grid--mosaic" role="list">
+        <li class="ic-cell">
+          <span class="ic-tile ic-tile--glyph"><svg class="ic ic-svg ic-24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></svg></span>
+          <div><div class="ic-cell__name">Subsonic servers</div><div class="ic-cell__meta">Navidrome, Gonic, Airsonic-Advanced and anything else that speaks the Subsonic API.</div></div>
+        </li>
+        <li class="ic-cell">
+          <span class="ic-tile"><img class="ic ic-24" src="assets/icons/jellyfin.svg" alt="" width="24" height="24"></span>
+          <div><div class="ic-cell__name">Jellyfin</div><div class="ic-cell__meta">Sign in with your Jellyfin user and its music library comes in.</div></div>
+        </li>
+        <li class="ic-cell">
+          <span class="ic-tile ic-tile--glyph"><svg class="ic ic-svg ic-24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>
+          <div><div class="ic-cell__name">Folders on this phone</div><div class="ic-cell__meta">FLAC, MP3, AAC, ALAC, Ogg Vorbis, Opus and WAV, with no connection.</div></div>
+        </li>
+        <li class="ic-cell">
+          <span class="ic-tile ic-tile--glyph"><svg class="ic ic-svg ic-24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg></span>
+          <div><div class="ic-cell__name">YouTube Music</div><div class="ic-cell__meta">Sits next to your server's music and streams. Nothing is downloaded from YouTube.</div><div class="ic-cell__note">GitHub build only</div></div>
+        </li>
+      </ul>
     </div>
   </section>
 
@@ -242,31 +231,31 @@
     <div class="wrap">
       <div class="group">
       <div class="section-head">
-        <h2 id="yours-h">Ondalune’s look, down to the font. <span class="muted">Two interface styles, nine typefaces, five player backgrounds.</span></h2>
+        <h2 id="yours-h">Ondalune’s look, down to the font. <span class="muted">Four themes, ten typefaces, five player backgrounds.</span></h2>
       </div>
       <div class="grid">
         <article class="card card--row span-6">
-          <h3 class="t-card">Changes the type and the buttons</h3>
-          <p>Signature and Bloom change the shapes, the type and the controls, not only the colours.</p>
-          <div class="panel panel--flush"><div class="stage stage--fade-b"><img src="img/themes.jpg" srcset="img/themes-320.jpg 320w, img/themes.jpg 520w" sizes="(max-width: 639px) 116px, (max-width: 1279px) 132px, 150px" alt="Switching interface style in Ondalune's Appearance settings" width="520" height="1156" loading="lazy"></div></div>
+          <h3 class="t-card">Light, dark or true black</h3>
+          <p>Follow the phone, or pick Light, Dark, or Black for an OLED screen.</p>
+          <div class="panel panel--flush"><img src="img/look-theme.jpg" srcset="img/look-theme-320.jpg 320w, img/look-theme.jpg 640w" sizes="(max-width: 1023px) 100vw, 640px" alt="The Theme setting: System, Light, Dark and Black, and where the colours come from" width="640" height="498" loading="lazy"></div>
         </article>
         <article class="card card--row span-6">
           <h3 class="t-card">Paints the app from the cover</h3>
           <p>Every page can take its colours from the song that is playing, or keep one steady palette.</p>
-          <div class="panel panel--flush"><div class="stage stage--fade-b"><img src="img/player-colour.jpg" srcset="img/player-colour-320.jpg 320w, img/player-colour.jpg 520w" sizes="(max-width: 639px) 116px, (max-width: 1279px) 132px, 150px" alt="Ondalune's home screen tinted green by the cover that is playing" width="520" height="1156" loading="lazy"></div></div>
+          <div class="panel panel--flush"><img src="img/look-coverhome.jpg" srcset="img/look-coverhome-320.jpg 320w, img/look-coverhome.jpg 640w" sizes="(max-width: 1023px) 100vw, 640px" alt="Home tinted red by the cover that is playing" width="640" height="498" loading="lazy"></div>
         </article>
       </div>
       </div>
       <div class="grid">
         <article class="card card--row span-6">
           <h3 class="t-card">Sets the fonts you read</h3>
-          <p>Nine typefaces, picked separately for headings and for song text.</p>
-          <div class="panel panel--flush"><div class="stage stage--fade-b"><img src="img/appearance.jpg" srcset="img/appearance-320.jpg 320w, img/appearance.jpg 520w" sizes="(max-width: 639px) 116px, (max-width: 1279px) 132px, 150px" alt="Ondalune's Appearance settings: interface style, fonts and artwork shape" width="720" height="1600" loading="lazy"></div></div>
+          <p>Ten typefaces, picked separately for headings and for song text.</p>
+          <div class="panel panel--flush"><img src="img/look-fonts.jpg" srcset="img/look-fonts-320.jpg 320w, img/look-fonts.jpg 640w" sizes="(max-width: 1023px) 100vw, 640px" alt="The Fonts setting, with one row of typefaces for headings and one for songs and text" width="640" height="498" loading="lazy"></div>
         </article>
         <article class="card card--row span-6">
           <h3 class="t-card">Reorders the home screen</h3>
-          <p>Drag the home sections into the order you want, and hide the ones you never open.</p>
-          <div class="panel panel--flush"><div class="stage stage--fade-b"><img src="img/new-light-home.jpg" srcset="img/new-light-home-320.jpg 320w, img/new-light-home.jpg 520w" sizes="(max-width: 639px) 116px, (max-width: 1279px) 132px, 150px" alt="Ondalune's home screen in light mode" width="520" height="1156" loading="lazy"></div></div>
+          <p>Drag the home rows into the order you want, and hide the ones you never open.</p>
+          <div class="panel panel--flush"><img src="img/look-homelayout.jpg" srcset="img/look-homelayout-320.jpg 320w, img/look-homelayout.jpg 640w" sizes="(max-width: 1023px) 100vw, 640px" alt="The Home layout setting: each home row with a drag handle and a switch" width="640" height="498" loading="lazy"></div>
         </article>
       </div>
     </div>
@@ -279,7 +268,6 @@
           <h2 id="faq-h">Questions</h2>
           <p>Anything else is in the readme, and bugs go in the issue tracker.</p>
           <p><a class="link" href="https://github.com/Roggzuay/ondalune/issues/new/choose">Report a bug</a></p>
-          <div class="faq__shot"><img src="img/settings.jpg" srcset="img/settings-440.jpg 440w, img/settings.jpg 520w" sizes="(max-width: 639px) 108px, (max-width: 1023px) 150px, 210px" alt="Ondalune's settings, with Music sources at the top" width="520" height="1156" loading="lazy"></div>
         </div>
         <div class="faq span-6 start-7">
           <div class="faq__item"><h3>Do I need a server?</h3><p>Yes, or music in folders on the phone. Ondalune has no catalogue of its own: it plays what your server already holds.</p></div>
@@ -328,6 +316,5 @@
 <script type="module" src="assets/system.js"></script>
 <script type="module" src="assets/motion/motion.js"></script>
 <script type="module" src="assets/layout/layout.js"></script>
-<script type="module" src="assets/diagrams/mount.js"></script>
 </body>
 </html>
