@@ -20,6 +20,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.testTag
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import io.github.roggzuay.ondalune.data.model.SubsonicAlbum
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -358,11 +369,75 @@ private fun tune(color: Color, dark: Boolean): Color {
 }
 
 /**
- * The player's backdrop for a page: [coverArtUrl] zoomed past the edges, blurred, and melting into
- * the page's background at the bottom. Nothing before Android 12, which has no blur.
+ * Album pages' covers, handed up to the app shell so the one on screen lies under the whole
+ * screen, the top bar included, instead of stopping at the page's own top edge. Every album page
+ * that is composed holds its own entry ([pages], keyed by a token of its own) from its first frame
+ * until it leaves, so pages crossing in a transition, or one coming back mid-slide, never take
+ * each other's cover away. The shell draws the entry for the album on screen and feeds [haze],
+ * which the pages' glass reads.
+ */
+class PageBackdrop {
+    val pages = mutableStateMapOf<Any, SubsonicAlbum>()
+    val haze = HazeState()
+
+    fun albumFor(id: String?): SubsonicAlbum? = id?.let { wanted -> pages.values.firstOrNull { it.id == wanted } }
+}
+
+/** Present inside the app shell; without it (a test, a preview) the album page draws its own. */
+val LocalPageBackdrop = staticCompositionLocalOf<PageBackdrop?> { null }
+
+/**
+ * The shell's half of [PageBackdrop]: the open album's blurred cover, full screen, fading in and
+ * out as album pages come and go. It shows only while the page on screen is that album
+ * ([shownAlbumId]), so leaving starts the fade at once. It also feeds [dockHaze], so the dock's
+ * own blur still sees the cover.
  */
 @Composable
-fun BlurredCoverHeader(
+fun ShellAlbumBackdrop(backdrop: PageBackdrop, shownAlbumId: String?, dockHaze: HazeState) {
+    val album = backdrop.albumFor(shownAlbumId)?.takeIf {
+        it.coverArtUrl.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    }
+    // The top bar has no ground of its own, and the page's veil is thinnest just below the status
+    // bar: a band the bar's own height, so its title and icons hold their contrast on any cover.
+    val barBand = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp + 28.dp
+    val page = MaterialTheme.colorScheme.background
+    AnimatedContent(
+        targetState = album,
+        contentKey = { it?.id },
+        transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(260)) },
+        label = "shellAlbumBackdrop"
+    ) { shown ->
+        if (shown != null) Box(
+            Modifier
+                .fillMaxSize()
+                .hazeSource(backdrop.haze)
+                .hazeSource(dockHaze, zIndex = -1f)
+                .testTag("shell_album_backdrop")
+        ) {
+            BlurredCoverPage(
+                seedHex = shown.paletteSeedHex,
+                accentHex = shown.accentHex,
+                artStyleIndex = shown.artStyleIndex,
+                coverArtUrl = shown.coverArtUrl,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(barBand)
+                    .background(Brush.verticalGradient(0f to page.copy(alpha = 0.32f), 0.7f to page.copy(alpha = 0.22f), 1f to Color.Transparent))
+            )
+        }
+    }
+}
+
+/**
+ * The player's backdrop behind a whole page: [coverArtUrl] zoomed past the edges and blurred,
+ * standing still while the page scrolls over it. The veil is the player's, a little heavier at
+ * the foot where rows of small text sit. Nothing before Android 12, which has no blur.
+ */
+@Composable
+fun BlurredCoverPage(
     seedHex: String,
     accentHex: String,
     artStyleIndex: Int,
@@ -371,6 +446,7 @@ fun BlurredCoverHeader(
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || coverArtUrl.isBlank()) return
     val page = MaterialTheme.colorScheme.background
+    val dark = page.luminance() < 0.5f
     BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
         val fill = max(maxWidth / CoverBox, maxHeight / CoverBox) * 1.08f
         ExpressiveArtwork(
@@ -392,11 +468,13 @@ fun BlurredCoverHeader(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        // Comes out of the page above without an edge.
-                        0f to page,
-                        0.14f to page.copy(alpha = 0.4f),
-                        0.55f to page.copy(alpha = 0.55f),
-                        1f to page
+                        // Songs scroll over every part of it, so the top is veiled nearly as much
+                        // as the foot: a bright corner of a cover swallowed the track numbers.
+                        // The first stop sits under the status bar and keeps its icons readable.
+                        0f to page.copy(alpha = 0.62f),
+                        0.06f to page.copy(alpha = if (dark) 0.34f else 0.44f),
+                        0.45f to page.copy(alpha = if (dark) 0.46f else 0.56f),
+                        1f to page.copy(alpha = if (dark) 0.62f else 0.72f)
                     )
                 )
         )

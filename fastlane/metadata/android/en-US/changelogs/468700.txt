@@ -1,0 +1,1 @@
+Album pages sit on their cover: the whole page, top bar included, lies on the album's blurred cover, and the header card and buttons are frosted glass over it.

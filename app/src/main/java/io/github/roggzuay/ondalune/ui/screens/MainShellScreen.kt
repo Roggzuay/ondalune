@@ -5,6 +5,9 @@ package io.github.roggzuay.ondalune.ui.screens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.roggzuay.ondalune.ui.components.LocalMotionArtwork
+import io.github.roggzuay.ondalune.ui.components.LocalPageBackdrop
+import io.github.roggzuay.ondalune.ui.components.PageBackdrop
+import io.github.roggzuay.ondalune.ui.components.ShellAlbumBackdrop
 import io.github.roggzuay.ondalune.ui.components.MotionArtworkUi
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -615,6 +618,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
     val context = LocalContext.current
     val hazeState = rememberHazeState()
+    // An open album page's blurred cover, drawn here so it also lies behind the top bar.
+    val pageBackdrop = remember { PageBackdrop() }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
@@ -707,7 +712,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
         // and the playing song's buttons wear the cover. An artist page still wins over both.
         val followsCover = customizationSettings.appColorSource == AppColorSource.COVER
         val appSeedHex = portraitTheme?.seedHex ?: artworkPalette.seedHex.takeIf { followsCover }
-        CompositionLocalProvider(LocalArtworkPalette provides artworkPalette, LocalSongScheme provides songScheme) {
+        CompositionLocalProvider(LocalArtworkPalette provides artworkPalette, LocalSongScheme provides songScheme, LocalPageBackdrop provides pageBackdrop) {
         OndaluneExpressiveTheme(
             seedHex = appSeedHex,
             // A change of where the colours come from fades; a new cover under "follow the cover"
@@ -730,10 +735,16 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                 val isExpandedScreen = maxWidth >= 640.dp
                 val isTabletScreen = maxWidth >= TabletMinWidthDp.dp
 
+                ShellAlbumBackdrop(pageBackdrop, shownPage.albumId, hazeState)
                 Scaffold(
                     modifier = Modifier.graphicsLayer { scaleX = homeZoom; scaleY = homeZoom },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    containerColor = MaterialTheme.colorScheme.background,
+                    // The box above already paints the page colour; clear here lets an album's
+                    // cover show through the top bar.
+                    containerColor = Color.Transparent,
+                    // A clear container has no colour to derive one from, so icons without a
+                    // tint (the bar's search, filter, settings) would fall back to black.
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                     topBar = {
                         // Artist pages show their portrait up to the top instead (selection still gets its bar).
                         // Leaving one, the bar is back at full height at once: the page coming in is laid

@@ -3,9 +3,19 @@
 package io.github.roggzuay.ondalune.ui.screens
 
 import io.github.roggzuay.ondalune.ui.components.TrackSourceIndicator
-import io.github.roggzuay.ondalune.ui.components.BlurredCoverHeader
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
+import io.github.roggzuay.ondalune.ui.components.BlurredCoverPage
+import io.github.roggzuay.ondalune.ui.components.LocalPageBackdrop
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.luminance
+import android.os.Build
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import io.github.roggzuay.ondalune.ui.components.LocalHold
 import io.github.roggzuay.ondalune.ui.components.HoldTarget
 import io.github.roggzuay.ondalune.data.model.countOf
@@ -441,30 +451,79 @@ fun ListenNowHomeScreen(
     }
 }
 
+/**
+ * Glass over an album page's cover: darkening on a dark page, milky on a light one, so the words
+ * keep their contrast whatever colour the cover is.
+ */
+@Composable
+private fun glassTint(): Color {
+    val surface = MaterialTheme.colorScheme.surface
+    return surface.copy(alpha = if (surface.luminance() < 0.5f) 0.34f else 0.5f)
+}
+
+/** The glass's hairline rim, catching the light along the top edge and fading down the sides. */
+@Composable
+private fun glassRim(): BorderStroke {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return BorderStroke(
+        1.dp,
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (dark) 0.24f else 0.7f), Color.White.copy(alpha = if (dark) 0.05f else 0.25f))
+        )
+    )
+}
+
 @Composable
 fun FeaturedAlbumHeroCard(
     album: SubsonicAlbum,
     featured: Boolean = true,
     onOpenAlbum: () -> Unit,
     onPlayAlbum: () -> Unit,
-    onShuffleAlbum: () -> Unit
+    onShuffleAlbum: () -> Unit,
+    /**
+     * The page's blurred cover, when the card sits on one: the card turns to frosted glass that
+     * shows the cover behind it, blurred again and tinted, with a light rim. Before Android 12,
+     * which has no blur, the card stays solid.
+     */
+    glass: HazeState? = null
 ) {
     val spec = LocalStyleSpec.current
     val standard = !spec.artBorder
     val hold = LocalHold.current
+    val scheme = MaterialTheme.colorScheme
+    val frosted = glass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val dark = scheme.surface.luminance() < 0.5f
+    val glassTint = glassTint()
 
     SpringPressableSurface(
         onClick = onOpenAlbum,
         onLongClick = hold?.let { { it(HoldTarget.Album(album)) } },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .testTag(if (frosted) "album_hero_glass" else "album_hero_card"),
         cornerRadius = 28.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = if (frosted) glassTint else scheme.surfaceContainerHigh,
+        border = if (frosted) glassRim() else null
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (frosted && glass != null) Modifier
+                        .hazeEffect(
+                            glass,
+                            HazeStyle(backgroundColor = scheme.background, tint = HazeTint(glassTint), blurRadius = 28.dp, noiseFactor = 0.04f)
+                        )
+                        // The sheen glass throws back from the top corner.
+                        .background(
+                            Brush.linearGradient(
+                                0f to Color.White.copy(alpha = if (dark) 0.10f else 0.22f),
+                                0.55f to Color.Transparent
+                            )
+                        )
+                    else Modifier
+                )
                 .padding(20.dp)
         ) {
             Row(
@@ -497,7 +556,8 @@ fun FeaturedAlbumHeroCard(
                     Text(
                         text = listOfNotNull(album.genre.ifBlank { null }, album.year.takeIf { it > 0 }).joinToString(" • "),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        // The theme's muted grey sinks into a bright cover through the glass.
+                        color = if (frosted) scheme.onSurface.copy(alpha = 0.8f) else scheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -534,7 +594,8 @@ fun FeaturedAlbumHeroCard(
                         ExpressiveBounceIconButton(
                             onClick = onShuffleAlbum,
                             size = 46.dp,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            // On glass a solid button reads as a hole; a faint pane of its own does not.
+                            containerColor = if (frosted) scheme.onSurface.copy(alpha = 0.12f) else scheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             Icon(
@@ -1918,6 +1979,40 @@ fun AlbumDetailSubScreen(
     onAddTrackToQueue: (SubsonicTrack) -> Unit = {}
 ) {
     SelectableTracks(tracks)
+    // The whole page sits on the album's cover, zoomed and blurred like the player's background.
+    // It stays put while the songs scroll over it, and the header card and buttons are frosted
+    // glass on it. Inside the app the shell draws it, so it runs on up behind the top bar.
+    val shell = LocalPageBackdrop.current
+    val ownHaze = rememberHazeState()
+    val haze = shell?.haze ?: ownHaze
+    val onCover = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && album.coverArtUrl.isNotBlank()
+    if (shell != null) {
+        // This page's own entry, kept current while it is composed and dropped when it leaves,
+        // whichever other album pages come and go around it.
+        val token = remember { Any() }
+        SideEffect { if (shell.pages[token] != album) shell.pages[token] = album }
+        DisposableEffect(shell, token) { onDispose { shell.pages.remove(token) } }
+    }
+    val scheme = MaterialTheme.colorScheme
+    val glassTint = glassTint()
+    val glassButton = if (onCover) Modifier.hazeEffect(
+        haze,
+        HazeStyle(backgroundColor = scheme.background, tint = HazeTint(glassTint), blurRadius = 24.dp, noiseFactor = 0.04f)
+    ) else Modifier
+    val glassRim = if (onCover) glassRim() else null
+    val glassButtonColor = if (onCover) Color.Transparent else scheme.surfaceContainerHighest
+    val glassIconColor = if (onCover) scheme.onSurface else scheme.onSurfaceVariant
+    Box(Modifier.fillMaxSize()) {
+    if (shell == null) BlurredCoverPage(
+        seedHex = album.paletteSeedHex,
+        accentHex = album.accentHex,
+        artStyleIndex = album.artStyleIndex,
+        coverArtUrl = album.coverArtUrl,
+        modifier = Modifier
+            .fillMaxSize()
+            .hazeSource(ownHaze)
+            .testTag("album_page_backdrop")
+    )
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1926,26 +2021,6 @@ fun AlbumDetailSubScreen(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         item {
-            // The header sits on the album's cover, zoomed and blurred like the player's
-            // background; it reaches past the list's padding to the page edges and melts into
-            // the page under the first songs.
-            Box {
-            BlurredCoverHeader(
-                seedHex = album.paletteSeedHex,
-                accentHex = album.accentHex,
-                artStyleIndex = album.artStyleIndex,
-                coverArtUrl = album.coverArtUrl,
-                modifier = Modifier
-                    .matchParentSize()
-                    .layout { measurable, constraints ->
-                        val side = 16.dp.roundToPx()
-                        val top = 12.dp.roundToPx()
-                        val placeable = measurable.measure(
-                            Constraints.fixed(constraints.maxWidth + side * 2, constraints.maxHeight + top + 48.dp.roundToPx())
-                        )
-                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-side, -top) }
-                    }
-            )
             Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1954,6 +2029,10 @@ fun AlbumDetailSubScreen(
                 ExpressiveBounceIconButton(
                     onClick = onBack,
                     size = 46.dp,
+                    containerColor = glassButtonColor,
+                    contentColor = glassIconColor,
+                    backdrop = glassButton,
+                    border = glassRim,
                     modifier = Modifier.testTag("album_detail_back_button")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -1979,6 +2058,10 @@ fun AlbumDetailSubScreen(
                     ExpressiveBounceIconButton(
                         onClick = onClick,
                         size = 46.dp,
+                        containerColor = glassButtonColor,
+                        contentColor = glassIconColor,
+                        backdrop = glassButton,
+                        border = glassRim,
                         modifier = Modifier.testTag("album_detail_download_button")
                     ) { content() }
                 }
@@ -1989,9 +2072,9 @@ fun AlbumDetailSubScreen(
                     featured = false,
                     onOpenAlbum = {},
                     onPlayAlbum = onPlayAll,
-                    onShuffleAlbum = onShuffleAll
+                    onShuffleAlbum = onShuffleAll,
+                    glass = if (onCover) haze else null
                 )
-            }
             }
             }
         }
@@ -2015,6 +2098,7 @@ fun AlbumDetailSubScreen(
         }
 
         item { Spacer(modifier = Modifier.height(150.dp)) }
+    }
     }
 }
 

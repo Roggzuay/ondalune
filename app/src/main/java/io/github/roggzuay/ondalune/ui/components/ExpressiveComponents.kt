@@ -298,6 +298,9 @@ fun ExpressiveBounceIconButton(
         MaterialTheme.colorScheme.onSurfaceVariant
     },
     onLongClick: (() -> Unit)? = null,
+    /** Drawn inside the button's own animated shape, under its colour: a frosted-glass blur. */
+    backdrop: Modifier = Modifier,
+    border: androidx.compose.foundation.BorderStroke? = null,
     content: @Composable () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -333,6 +336,7 @@ fun ExpressiveBounceIconButton(
                 this.scaleY = scaleY
             }
             .clip(RoundedCornerShape(safeCornerDp))
+            .then(backdrop)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -349,7 +353,8 @@ fun ExpressiveBounceIconButton(
             ),
         shape = RoundedCornerShape(safeCornerDp),
         color = containerColor,
-        contentColor = contentColor
+        contentColor = contentColor,
+        border = border
     ) {
         Box(contentAlignment = Alignment.Center) {
             content()
@@ -367,6 +372,8 @@ fun SpringPressableSurface(
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     cornerRadius: Dp = 24.dp,
     onLongClick: (() -> Unit)? = null,
+    /** A rim drawn on the card's own animated shape, so it follows the corners when pressed. */
+    border: androidx.compose.foundation.BorderStroke? = null,
     content: @Composable () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -422,7 +429,8 @@ fun SpringPressableSurface(
             interactionSource = interactionSource,
             modifier = modifier.then(pressScale),
             shape = shape,
-            color = color
+            color = color,
+            border = border
         ) {
             content()
         }
@@ -439,7 +447,8 @@ fun SpringPressableSurface(
                     onLongClick = onLongClick
                 ),
             shape = shape,
-            color = color
+            color = color,
+            border = border
         ) {
             content()
         }

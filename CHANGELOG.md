@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.3 (2026-12-06)
+
+### Changed
+- **Album pages sit on their cover.** The whole page, top bar included, lies on the album's cover, blurred like the player's background, and stays still while the songs scroll over it. The album's header card and the back and download buttons are frosted glass that shows the cover through it. On phones before Android 12, and for albums without a cover, the page looks as before.
+
 ## 2.2.2 (2026-12-04)
 
 ### Fixed
