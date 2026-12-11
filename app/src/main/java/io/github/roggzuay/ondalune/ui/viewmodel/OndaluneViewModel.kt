@@ -321,6 +321,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     val backups = BackupController(
         prefs = prefs,
         dao = database.dao(),
+        presets = database.savedPresetDao(),
         appVersion = io.github.roggzuay.ondalune.BuildConfig.VERSION_NAME
     )
 
@@ -367,7 +368,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             }
             result.onSuccess { restored ->
                 settings.reload()
-                sound.applyToEngine()
+                sound.reload()
                 audioEngine.crossfeed = settings.customization.value.crossfeed
                 audioEngine.vinylMode = settings.customization.value.vinylMode
                 _statusBanner.value = restored.message()
@@ -382,7 +383,8 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         database.dao(),
         sound,
         viewModelScope,
-        keepHistory = { settings.customization.value.keepSoundHistory }
+        keepHistory = { settings.customization.value.keepSoundHistory },
+        presets = database.savedPresetDao()
     )
 
     init {
@@ -744,7 +746,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     /** Plays a saved sound's song with that sound on. */
     fun playSavedSound(saved: io.github.roggzuay.ondalune.data.model.SavedSound) {
         val track = saved.track ?: return
-        soundProfiles.playWith(track.id, saved.snapshot)
+        soundProfiles.playWith(track.id, saved.profile.sound)
         playback.playTrack(track, allServerTracks.value.filter { it.albumId == track.albumId })
     }
 
@@ -1180,6 +1182,18 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         showBanner = { _statusBanner.value = it }
     )
 
+    val loops: LoopController by lazy { LoopController(prefs, database.dao(), viewModelScope, object : LoopPlayback {
+        override val loopState = audioEngine.loopState
+        override fun canLoop() = !routedEngine.casting && audioEngine.canLoop()
+        override fun isPlaying() = routedEngine.isPlaying.value
+        override fun audiblePositionMs() = audioEngine.audiblePositionMs()
+        override fun triggerLoop(startSongMs: Long, lengthMs: Long, repeats: Int) =
+            audioEngine.triggerLoop(startSongMs, lengthMs, repeats)
+        override fun rearmLoop(lengthMs: Long, repeats: Int) = audioEngine.rearmLoop(lengthMs, repeats)
+        override fun stopLoop() = audioEngine.stopLoop()
+        override fun scheduleLoops(loops: List<io.github.roggzuay.ondalune.data.recipe.Moment.Loop>) = audioEngine.scheduleLoops(loops)
+    }, { playback.currentTrack.value }, { playback.currentTrack.value?.let { songFeatures.value[it.id] } }) }
+
     /** The queue and what plays next. Declared after the library flows it reads. */
     val playback = PlaybackCoordinator(
         engine = routedEngine,
@@ -1197,6 +1211,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
                 // Here, not on a flow of the current track: playing the song you are already on
                 // is exactly what the Sound Profiles card does, and a StateFlow never emits an
                 // equal value, so that replay would never reach the saved sound.
+                loops.onTrackChanged()
                 soundProfiles.onTrackStarted(track, this@OndaluneViewModel.settings.customization.value.autoApplySoundProfiles)
                 playCountJob?.cancel()
                 playCountJob = viewModelScope.launch { countPlayOnceHeard(track, server) }
@@ -1219,6 +1234,11 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     init {
+        soundProfiles.onRecipeApplied = loops::setRecipeMoments
+        viewModelScope.launch {
+            combine(routedEngine.isPlaying, routedEngine.positionMs, cast.state, songFeatures) { _, _, _, _ -> Unit }
+                .collect { loops.refresh() }
+        }
         if (settings.customization.value.songAnalysis) startSongAnalysis()
         // Motion artwork: each new album that plays is looked up (off the main thread, never in
         // playback's way); the background library run follows the settings.
@@ -1812,6 +1832,14 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         sound.resetReverbToDry()
     }
 
+    fun resetAllSound() {
+        soundProfiles.onSoundResetByHand()
+        sound.resetEqAndEffects()
+        setCrossfeed(io.github.roggzuay.ondalune.data.model.CrossfeedLevel.OFF)
+        setVinylMode(io.github.roggzuay.ondalune.data.model.VinylMode.OFF)
+        loops.stop()
+    }
+
     /** Says something on the status banner, for parts of the UI that have no other way to. */
     fun showBanner(message: String) {
         _statusBanner.value = message
@@ -2135,6 +2163,8 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         sound.resetSpeedAndPitch()
         sound.resetReverbToDry()
         sound.selectEqualizerPreset(EqualizerPreset.FLAT_STUDIO)
+        sound.updateBassDb(0f)
+        sound.updateTrebleDb(0f)
         audioEngine.pauseOnHeadphoneDisconnect = defaults.pauseOnHeadphoneDisconnect
         _statusBanner.value = "Restored default appearance, library & DSP settings (Servers & library preserved)"
     }

@@ -1,0 +1,7 @@
+{
+  "format": "ondalune-preset",
+  "version": 1,
+  "id": "6f1d2c3a-0b4e-4c7a-9d58-1a2b3c4d5e19",
+  "name": "Two echo times",
+  "sound": { "echo": { "timeMs": 300, "division": "QUARTER", "feedback": 0.3, "mix": 0.3, "pingPong": false, "toneHz": 8000 } }
+}

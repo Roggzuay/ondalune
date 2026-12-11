@@ -1,0 +1,1 @@
+echo carries both timeMs and division; exactly one is allowed.

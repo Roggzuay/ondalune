@@ -21,8 +21,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.SoundRecipe
+import io.github.roggzuay.ondalune.data.recipe.toRecipeSound
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /** A song, the way you like to hear it: what is remembered, and what counts as a change. */
+@RunWith(RobolectricTestRunner::class)
 class SoundProfileTest {
 
     private fun track(id: String, album: String = "al1", serverId: Long = 1L) = SubsonicTrack(
@@ -181,7 +187,7 @@ class SoundProfileTest {
     // ---- The play history ----
 
     private fun play(trackId: String, at: Long, sound: SoundSnapshot, serverId: Long = 1L) =
-        PlayHistoryEntry(serverId = serverId, trackId = trackId, playedAt = at, sound = sound.stored())
+        PlayHistoryEntry(serverId = serverId, trackId = trackId, playedAt = at, recipe = RecipeCodec.encode(SoundRecipe("test", sound = sound.toRecipeSound(includeEq = true))))
 
     @Test
     fun `a play that changed nothing is not marked as adjusted`() {

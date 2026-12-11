@@ -1,8 +1,14 @@
 package io.github.roggzuay.ondalune.data.backup
 
+import io.github.roggzuay.ondalune.data.model.RememberedLoop
 import io.github.roggzuay.ondalune.data.model.SoundProfile
 import io.github.roggzuay.ondalune.data.model.StoredSound
 import io.github.roggzuay.ondalune.data.model.TrackOverride
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.RecipeResult
+import io.github.roggzuay.ondalune.data.recipe.SavedPreset
+import io.github.roggzuay.ondalune.data.recipe.legacyRecipeId
+import io.github.roggzuay.ondalune.data.recipe.toRecipe
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,14 +33,14 @@ import org.json.JSONObject
  */
 object OndaluneBackup {
     const val Format = "ondalune-backup"
-    const val Version = 1
+    const val Version = 2
 
     /**
      * Settings worth carrying to another phone. Anything outside these prefixes stays behind:
      * the queue, what was playing, which notes have been seen, and this phone's own identity.
      */
     private val KeptPrefixes = listOf("cfg_", "eq_", "dsp_", "reverb_", "filter_")
-    private val KeptKeys = setOf("repeat_mode", "shuffle_mode")
+    private val KeptKeys = setOf("repeat_mode", "shuffle_mode", "sound_live")
 
     /** Settings that describe this phone or this moment, never another one. */
     private val NeverKept = setOf("cfg_initialized")
@@ -77,6 +83,21 @@ object OndaluneBackup {
                 backup.trackEdits.forEach { put(it.toJson()) }
             }
         )
+        root.put("presets", JSONArray().apply {
+            backup.presets.forEach { preset ->
+                put(JSONObject().apply {
+                    put("id", preset.id)
+                    put("recipe", JSONObject(preset.recipe))
+                    put("source", preset.source)
+                    put("galleryPath", preset.galleryPath)
+                    put("galleryUser", preset.galleryUser)
+                    put("updatedAt", preset.updatedAt)
+                })
+            }
+        })
+        root.put("rememberedLoops", JSONArray().apply {
+            backup.rememberedLoops.forEach { put(it.toJson()) }
+        })
         root.put("servers", JSONArray().apply { backup.serverKeys.forEach { put(it) } })
         return root.toString(2)
     }
@@ -97,14 +118,46 @@ object OndaluneBackup {
             }
         }
 
+        val version = root.getInt("version")
+        // One saved sound or preset the strict recipe reader refuses is left out and counted, not
+        // allowed to sink the settings, servers, edits and loops in the same file.
+        val profileRows = root.optJSONArray("soundProfiles").objects()
+        val profiles = profileRows.mapNotNull { json -> runCatching { PortableProfile.from(json, version) }.getOrNull() }
+        val presetRows = root.optJSONArray("presets").objects()
+        val presets = presetRows.mapNotNull { json -> runCatching { presetFrom(json) }.getOrNull() }
+        val unreadable = (profileRows.size - profiles.size) + (presetRows.size - presets.size)
         return BackupData(
             createdAt = root.optLong("createdAt"),
             appVersion = root.optString("appVersion"),
             settings = settings,
-            soundProfiles = root.optJSONArray("soundProfiles").objects().mapNotNull { PortableProfile.from(it) },
+            soundProfiles = profiles,
+            presets = presets,
             trackEdits = root.optJSONArray("trackEdits").objects().mapNotNull { PortableEdit.from(it) },
-            serverKeys = root.optJSONArray("servers").strings()
+            // Added without a version bump: files from before it simply have none.
+            rememberedLoops = rememberedLoopsFrom(root.optJSONArray("rememberedLoops")),
+            serverKeys = root.optJSONArray("servers").strings(),
+            unreadable = unreadable
         )
+    }
+
+    /** A preset row, or null when its recipe does not read or does not match its own id. */
+    private fun presetFrom(json: JSONObject): SavedPreset? {
+        val recipe = json.optJSONObject("recipe")?.toString() ?: return null
+        val decoded = (RecipeCodec.decode(recipe) as? RecipeResult.Ok)?.recipe ?: return null
+        if (json.optString("id") != decoded.id || json.optString("source") !in setOf("MINE", "GALLERY", "FILE")) return null
+        return SavedPreset(decoded.id, recipe, json.getString("source"),
+            json.optString("galleryPath").takeIf { it.isNotBlank() && it != "null" },
+            json.optString("galleryUser").takeIf { it.isNotBlank() && it != "null" }, json.optLong("updatedAt"))
+    }
+
+    /** Loops a song can hold; a row that is not one, or past the song's limit, is dropped. */
+    private fun rememberedLoopsFrom(array: JSONArray?): List<PortableLoop> {
+        val perTrack = HashMap<Pair<String, String>, Int>()
+        return array.objects().mapNotNull { json ->
+            val loop = PortableLoop.from(json) ?: return@mapNotNull null
+            val seen = perTrack.merge(loop.serverKey to loop.trackId, 1, Int::plus)!!
+            loop.takeIf { seen <= RememberedLoop.MaxPerTrack }
+        }
     }
 
     private fun JSONArray?.objects(): List<JSONObject> {
@@ -126,14 +179,22 @@ data class BackupData(
     val soundProfiles: List<PortableProfile> = emptyList(),
     val trackEdits: List<PortableEdit> = emptyList(),
     /** The servers these profiles and edits came from, by address, so a restore can say so. */
-    val serverKeys: List<String> = emptyList()
+    val serverKeys: List<String> = emptyList(),
+    val presets: List<SavedPreset> = emptyList(),
+    /** Loops kept for a song, by server and track id. Absent in files written before they existed. */
+    val rememberedLoops: List<PortableLoop> = emptyList(),
+    /** Saved sounds and presets in the file that could not be read, so were left out. */
+    val unreadable: Int = 0
 ) {
     /** What the restore sheet says it found, in plain words. */
     fun summary(): String {
         val parts = mutableListOf<String>()
         if (settings.isNotEmpty()) parts += "${settings.size} settings"
         if (soundProfiles.isNotEmpty()) parts += countOf(soundProfiles.size, "saved sound")
+        if (presets.isNotEmpty()) parts += countOf(presets.size, "preset")
         if (trackEdits.isNotEmpty()) parts += countOf(trackEdits.size, "corrected song")
+        if (rememberedLoops.isNotEmpty()) parts += countOf(rememberedLoops.size, "remembered loop")
+        if (unreadable > 0) parts += "${countOf(unreadable, "saved sound")} skipped"
         return if (parts.isEmpty()) "Nothing to put back" else parts.joinToString(", ")
     }
 
@@ -145,7 +206,7 @@ data class PortableProfile(
     val serverKey: String,
     val scope: String,
     val scopeId: String,
-    val sound: StoredSound,
+    val recipe: String,
     val name: String?,
     val updatedAt: Long
 ) {
@@ -153,17 +214,7 @@ data class PortableProfile(
         put("server", serverKey)
         put("scope", scope)
         put("scopeId", scopeId)
-        put("speed", sound.speed.toDouble())
-        put("pitchMode", sound.pitchMode)
-        put("pitchRatio", sound.independentPitchRatio.toDouble())
-        put("reverbOn", sound.reverbEnabled)
-        put("reverbPreset", sound.reverbPreset)
-        put("wetDry", sound.wetDryMix.toDouble())
-        put("roomSize", sound.roomSize.toDouble())
-        put("decay", sound.decay.toDouble())
-        put("damping", sound.damping.toDouble())
-        put("eqPreset", sound.eqPreset)
-        put("eqBands", sound.eqBandsDb)
+        put("recipe", JSONObject(recipe))
         name?.let { put("name", it) }
         put("updatedAt", updatedAt)
     }
@@ -172,7 +223,7 @@ data class PortableProfile(
         serverId = serverId,
         scope = scope,
         scopeId = scopeId,
-        sound = sound,
+        recipe = recipe,
         name = name,
         updatedAt = updatedAt
     )
@@ -182,18 +233,15 @@ data class PortableProfile(
             serverKey = serverKey,
             scope = profile.scope,
             scopeId = profile.scopeId,
-            sound = profile.sound,
+            recipe = profile.recipe,
             name = profile.name,
             updatedAt = profile.updatedAt
         )
 
-        fun from(json: JSONObject): PortableProfile? {
+        fun from(json: JSONObject, version: Int = OndaluneBackup.Version): PortableProfile? {
             val scopeId = json.optString("scopeId").takeIf { it.isNotEmpty() } ?: return null
-            return PortableProfile(
-                serverKey = json.optString("server"),
-                scope = json.optString("scope", "TRACK"),
-                scopeId = scopeId,
-                sound = StoredSound(
+            val recipe = if (version == 1) {
+                val stored = StoredSound(
                     speed = json.optDouble("speed", 1.0).toFloat(),
                     pitchMode = json.optString("pitchMode", StoredSound().pitchMode),
                     independentPitchRatio = json.optDouble("pitchRatio", 1.0).toFloat(),
@@ -205,10 +253,53 @@ data class PortableProfile(
                     damping = json.optDouble("damping", 0.50).toFloat(),
                     eqPreset = json.optString("eqPreset", StoredSound().eqPreset),
                     eqBandsDb = json.optString("eqBands", StoredSound().eqBandsDb)
-                ),
+                )
+                RecipeCodec.encode(stored.toRecipe(legacyRecipeId("backup:${json.optString("server")}:${json.optString("scope")}:$scopeId")))
+            } else {
+                val text = json.optJSONObject("recipe")?.toString() ?: return null
+                if (RecipeCodec.decode(text) !is RecipeResult.Ok) return null
+                text
+            }
+            return PortableProfile(
+                serverKey = json.optString("server"),
+                scope = json.optString("scope", "TRACK"),
+                scopeId = scopeId,
+                recipe = recipe,
                 name = json.optString("name").takeIf { it.isNotEmpty() },
                 updatedAt = json.optLong("updatedAt")
             )
+        }
+    }
+}
+
+/** A loop remembered for a song, keyed by its server the same way as [PortableProfile]. */
+data class PortableLoop(
+    val serverKey: String,
+    val trackId: String,
+    val atMs: Long,
+    val lengthMs: Long,
+    val repeats: Int
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("server", serverKey)
+        put("trackId", trackId)
+        put("atMs", atMs)
+        put("lengthMs", lengthMs)
+        put("repeats", repeats)
+    }
+
+    fun toLoop(serverId: Long) = RememberedLoop(serverId, trackId, atMs, lengthMs, repeats)
+
+    companion object {
+        fun of(loop: RememberedLoop, serverKey: String) =
+            PortableLoop(serverKey, loop.trackId, loop.atMs, loop.lengthMs, loop.repeats)
+
+        /** Null for anything that is not a loop a song could hold. */
+        fun from(json: JSONObject): PortableLoop? {
+            val trackId = json.optString("trackId").takeIf { it.isNotBlank() } ?: return null
+            val loop = PortableLoop(json.optString("server"), trackId, json.optLong("atMs", -1L),
+                json.optLong("lengthMs", 0L), json.optInt("repeats", 0))
+            return loop.takeIf { it.atMs >= 0 && it.lengthMs > 0 && it.repeats >= 1 }
         }
     }
 }

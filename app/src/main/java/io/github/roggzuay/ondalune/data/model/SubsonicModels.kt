@@ -152,7 +152,8 @@ data class SubsonicTrack(
     /** Channels in the file as the server says (6 = 5.1); 0 when it doesn't. */
     val channelCount: Int = 0,
     /** The audio codec as the server names it ("flac", "eac3", "eac3-joc" for Atmos), from Jellyfin or a Dolby content type; blank when unknown. */
-    val codec: String = ""
+    val codec: String = "",
+    val musicBrainzId: String? = null
 ) {
     /**
      * How strongly Smart Shuffle favours this song: a heart, and how much it is played (on a log

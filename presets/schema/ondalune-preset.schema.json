@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roggzuay.github.io/ondalune/presets/ondalune-preset.schema.json",
+  "title": "Ondalune preset",
+  "description": "A remix preset: a sound plus optional marks in one song. Version 1. The Kotlin validator (RecipeCodec) and this schema share the fixtures in ./fixtures. One rule JSON Schema cannot state: the whole file is at most 32768 bytes (UTF-8), so a checker must test the byte size itself.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "id"],
+  "properties": {
+    "format": { "const": "ondalune-preset" },
+    "version": { "const": 1 },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "not": { "pattern": "[^A-Za-z0-9_-]" }
+    },
+    "name": { "$ref": "#/$defs/plainText", "maxLength": 60 },
+    "author": { "$ref": "#/$defs/plainText", "maxLength": 40 },
+    "description": { "$ref": "#/$defs/plainText", "maxLength": 280 },
+    "createdAt": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "not": { "pattern": "\\n" }
+    },
+    "madeOn": { "$ref": "#/$defs/madeOn" },
+    "sound": { "$ref": "#/$defs/sound" },
+    "moments": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/moment" }
+    }
+  },
+  "$defs": {
+    "plainText": {
+      "description": "No control, bidi or invisible characters (zero-width joiner and non-joiner and the emoji variation selectors are allowed), no < or >, no URLs. Length is counted in code points.",
+      "type": "string",
+      "not": {
+        "pattern": "[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u200B\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF<>]|[A-Za-z][A-Za-z0-9+.\\-]*://|[Ww][Ww][Ww]\\."
+      }
+    },
+    "songText": {
+      "description": "Song titles and names: no control, bidi or invisible characters and no URLs, but < and > are allowed. Length is counted in code points.",
+      "type": "string",
+      "maxLength": 200,
+      "not": { "pattern": "[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u200B\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF]|[A-Za-z][A-Za-z0-9+.\\-]*://|[Ww][Ww][Ww]\\." }
+    },
+    "madeOn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "artist", "durationMs"],
+      "properties": {
+        "title": { "$ref": "#/$defs/songText" },
+        "artist": { "$ref": "#/$defs/songText" },
+        "album": { "$ref": "#/$defs/songText" },
+        "durationMs": { "type": "integer", "minimum": 1, "maximum": 36000000 },
+        "musicBrainzId": {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "not": { "pattern": "\\n" }
+        },
+        "bpm": { "type": "number", "minimum": 30, "maximum": 300 }
+      }
+    },
+    "sound": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "speed": { "type": "number", "minimum": 0.8, "maximum": 2.0 },
+        "pitch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "ratio"],
+          "properties": {
+            "mode": { "enum": ["TIME_STRETCH_PRESERVE_PITCH", "VARISPEED_NATURAL_LINKED", "INDEPENDENT_SEMITONES"] },
+            "ratio": { "type": "number", "minimum": 0.5, "maximum": 2.0 }
+          }
+        },
+        "eq": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bandsDb"],
+          "properties": {
+            "bandsDb": {
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "items": { "type": "number", "minimum": -12, "maximum": 12 }
+            },
+            "bassDb": { "type": "number", "minimum": -12, "maximum": 12 },
+            "trebleDb": { "type": "number", "minimum": -12, "maximum": 12 }
+          }
+        },
+        "vinyl": { "enum": ["OFF", "LIGHT", "CLASSIC", "WORN"] },
+        "reverb": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["preset", "mix", "roomSize", "decay", "damping"],
+          "properties": {
+            "preset": { "enum": ["OFF", "SMALL_ROOM", "STUDIO_ROOM", "HALL", "LARGE_HALL", "AMBIENT", "CUSTOM"] },
+            "mix": { "type": "number", "minimum": 0, "maximum": 1 },
+            "roomSize": { "type": "number", "minimum": 0, "maximum": 1 },
+            "decay": { "type": "number", "minimum": 0.05, "maximum": 1 },
+            "damping": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "cutoffHz", "resonance"],
+          "properties": {
+            "mode": { "enum": ["OFF", "LOW_PASS", "HIGH_PASS"] },
+            "cutoffHz": { "type": "number", "minimum": 20, "maximum": 20000 },
+            "resonance": { "type": "number", "minimum": 0.5, "maximum": 8 }
+          }
+        },
+        "echo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["feedback", "mix", "pingPong", "toneHz"],
+          "properties": {
+            "timeMs": { "type": "number", "minimum": 20, "maximum": 2000 },
+            "division": { "enum": ["SIXTEENTH", "EIGHTH", "QUARTER", "HALF", "BAR"] },
+            "feedback": { "type": "number", "minimum": 0, "maximum": 0.9 },
+            "mix": { "type": "number", "minimum": 0, "maximum": 1 },
+            "pingPong": { "type": "boolean" },
+            "toneHz": { "type": "number", "minimum": 1000, "maximum": 20000 }
+          },
+          "oneOf": [
+            { "required": ["timeMs"] },
+            { "required": ["division"] }
+          ]
+        },
+        "movement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "rateHz", "depth", "mix", "feedback"],
+          "properties": {
+            "kind": { "enum": ["OFF", "CHORUS", "FLANGER"] },
+            "rateHz": { "type": "number", "minimum": 0.05, "maximum": 8 },
+            "depth": { "type": "number", "minimum": 0, "maximum": 1 },
+            "mix": { "type": "number", "minimum": 0, "maximum": 1 },
+            "feedback": { "type": "number", "minimum": 0, "maximum": 0.9 }
+          }
+        },
+        "pan8d": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["periodSec", "depth"],
+          "properties": {
+            "periodSec": { "type": "number", "minimum": 2, "maximum": 30 },
+            "depth": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "width": { "type": "number", "minimum": 0, "maximum": 2 },
+        "warmth": { "type": "number", "minimum": 0, "maximum": 1 },
+        "lofi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bits", "rateReduction", "mix"],
+          "properties": {
+            "bits": { "type": "integer", "minimum": 4, "maximum": 16 },
+            "rateReduction": { "type": "integer", "minimum": 1, "maximum": 16 },
+            "mix": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "punch": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "atMs": { "type": "integer", "minimum": 0, "maximum": 36000000 },
+    "moment": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "start" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action", "fadeMs"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "end" },
+            "fadeMs": { "type": "integer", "minimum": 0, "maximum": 60000 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action", "repeats"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "loop" },
+            "lengthBeats": { "enum": [1, 2, 4, 8, 16] },
+            "lengthMs": { "type": "integer", "minimum": 10, "maximum": 20000 },
+            "repeats": { "type": "integer", "minimum": 1, "maximum": 16 }
+          },
+          "oneOf": [
+            { "required": ["lengthBeats"] },
+            { "required": ["lengthMs"] }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action", "holdMs"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "stutter" },
+            "sliceBeats": { "enum": [0.25, 0.125, 0.0625] },
+            "sliceMs": { "type": "integer", "minimum": 5, "maximum": 2000 },
+            "holdMs": { "type": "integer", "minimum": 0, "maximum": 60000 }
+          },
+          "oneOf": [
+            { "required": ["sliceBeats"] },
+            { "required": ["sliceMs"] }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action", "set", "glideMs"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "change" },
+            "set": { "$ref": "#/$defs/sound", "minProperties": 1 },
+            "glideMs": { "type": "integer", "minimum": 0, "maximum": 10000 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action", "ms"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "fadeIn" },
+            "ms": { "type": "integer", "minimum": 0, "maximum": 60000 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atMs", "action", "ms"],
+          "properties": {
+            "atMs": { "$ref": "#/$defs/atMs" },
+            "action": { "const": "fadeOut" },
+            "ms": { "type": "integer", "minimum": 0, "maximum": 60000 }
+          }
+        }
+      ]
+    }
+  }
+}

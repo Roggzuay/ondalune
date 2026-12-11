@@ -31,7 +31,7 @@ class EqualizerE2ETest {
                 .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         }
         val prefs = context.getSharedPreferences("ondalune_prefs", Context.MODE_PRIVATE)
-        val keys =listOf("onboarding_completed", "intro_home_learns_seen", "intro_lyric_search_seen", "eq_bands", "eq_preset")
+        val keys = listOf("onboarding_completed", "intro_home_learns_seen", "intro_lyric_search_seen", "eq_bands", "eq_preset", "eq_bass", "eq_treble", "dsp_recipe", "sound_live")
         val previous = keys.associateWith { prefs.all[it] }
         val dao = OndaluneDatabase.getInstance(context).dao()
         val previousServer = dao.getActiveServer()
@@ -43,7 +43,8 @@ class EqualizerE2ETest {
         dao.setActiveServer(server.id)
         prefs.edit().putBoolean("onboarding_completed", true)
             .putBoolean("intro_home_learns_seen", true).putBoolean("intro_lyric_search_seen", true)
-            .putString("eq_bands", "0.0,0.0,0.0,0.0,0.0").putString("eq_preset", "FLAT_STUDIO").commit()
+            .putString("eq_bands", "0.0,0.0,0.0,0.0,0.0").putString("eq_preset", "FLAT_STUDIO")
+            .putFloat("eq_bass", 0f).putFloat("eq_treble", 0f).remove("dsp_recipe").remove("sound_live").commit()
         OndaluneLaunchIntroTracker.markCompleted()
         var scenario: ActivityScenario<MainActivity>? = null
 
@@ -58,9 +59,8 @@ class EqualizerE2ETest {
         }
         fun slider(label: String): SemanticsNodeInteraction {
             compose.onNodeWithText(label).performScrollTo()
-            val index = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz").indexOf(label)
-            return compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-                .assertCountEquals(5)[index]
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).assertCountEquals(7)
+            return compose.onNodeWithContentDescription("$label gain")
         }
         try {
             scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -69,11 +69,20 @@ class EqualizerE2ETest {
             slider("3.6kHz").performSemanticsAction(SemanticsActions.SetProgress) { it(-12f) }
             compose.waitUntil(10_000) { prefs.getString("eq_bands", "") == "0.0,12.0,0.0,-12.0,0.0" }
             assertEquals("0.0,12.0,0.0,-12.0,0.0", prefs.getString("eq_bands", ""))
+            slider("Bass").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+            slider("Treble").performSemanticsAction(SemanticsActions.SetProgress) { it(-4f) }
+            compose.waitUntil(10_000) { prefs.getFloat("eq_bass", 0f) == 6f && prefs.getFloat("eq_treble", 0f) == -4f }
+            val live = io.github.roggzuay.ondalune.data.recipe.RecipeCodec.decode(prefs.getString("dsp_recipe", "")!!)
+                as io.github.roggzuay.ondalune.data.recipe.RecipeResult.Ok
+            assertEquals(6f, live.recipe.sound.eq!!.bassDb)
+            assertEquals(-4f, live.recipe.sound.eq!!.trebleDb)
             compose.onNodeWithContentDescription("Close Equalizer").performClick()
             scenario.recreate()
             openLab()
             slider("230Hz").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(12f, -12f..12f))
             slider("3.6kHz").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(-12f, -12f..12f))
+            slider("Bass").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(6f, -12f..12f))
+            slider("Treble").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(-4f, -12f..12f))
         } finally {
             scenario?.close()
             dao.updateServer(server.copy(isDemoServer = false, isActive = false))
@@ -84,6 +93,7 @@ class EqualizerE2ETest {
                     when (val value = previous[key]) {
                         null -> remove(key)
                         is Boolean -> putBoolean(key, value)
+                        is Float -> putFloat(key, value)
                         is String -> putString(key, value)
                     }
                 }

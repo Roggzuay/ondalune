@@ -24,6 +24,14 @@ import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.data.model.TrackOverride
 import io.github.roggzuay.ondalune.data.model.PlayHistoryEntry
 import io.github.roggzuay.ondalune.data.model.PlayHistoryLimit
+import io.github.roggzuay.ondalune.data.model.RememberedLoop
+import io.github.roggzuay.ondalune.data.model.StoredSound
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.SavedPreset
+import io.github.roggzuay.ondalune.data.recipe.SavedPresetDao
+import io.github.roggzuay.ondalune.data.recipe.SoundRecipe
+import io.github.roggzuay.ondalune.data.recipe.legacyRecipeId
+import io.github.roggzuay.ondalune.data.recipe.toRecipe
 import io.github.roggzuay.ondalune.data.model.SoundProfile
 import io.github.roggzuay.ondalune.data.model.LocalFolder
 import io.github.roggzuay.ondalune.data.model.LocalFileRecord
@@ -347,6 +355,35 @@ interface OndaluneDao {
     @Query("DELETE FROM sound_profiles WHERE serverId = :serverId")
     suspend fun deleteSoundProfilesForServer(serverId: Long)
 
+    // ---- Remembered loops: a stretch of one song that replays every time it plays ----
+
+    @Query("SELECT * FROM remembered_loop WHERE serverId = :serverId AND trackId = :trackId ORDER BY atMs ASC")
+    suspend fun rememberedLoops(serverId: Long, trackId: String): List<RememberedLoop>
+
+    @Query("SELECT COUNT(*) FROM remembered_loop WHERE serverId = :serverId AND trackId = :trackId")
+    suspend fun countRememberedLoops(serverId: Long, trackId: String): Int
+
+    @Query("SELECT COUNT(*) FROM remembered_loop WHERE serverId = :serverId AND trackId = :trackId AND atMs != :atMs")
+    suspend fun countOtherRememberedLoops(serverId: Long, trackId: String, atMs: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRememberedLoop(loop: RememberedLoop)
+
+    @Query("DELETE FROM remembered_loop WHERE serverId = :serverId AND trackId = :trackId AND atMs = :atMs")
+    suspend fun deleteRememberedLoop(serverId: Long, trackId: String, atMs: Long)
+
+    /** For backups. */
+    @Query("SELECT * FROM remembered_loop")
+    suspend fun allRememberedLoops(): List<RememberedLoop>
+
+    /** The count and the insert in one transaction, so two writers cannot both slip past the cap. */
+    @Transaction
+    suspend fun insertRememberedLoopWithinCap(loop: RememberedLoop, max: Int): Boolean {
+        if (countOtherRememberedLoops(loop.serverId, loop.trackId, loop.atMs) >= max) return false
+        insertRememberedLoop(loop)
+        return true
+    }
+
     // ---- Play history: what played, and what the sound was doing ----
 
     @Query("SELECT * FROM play_history ORDER BY playedAt DESC LIMIT :limit")
@@ -392,13 +429,16 @@ interface OndaluneDao {
         LocalFolder::class,
         LocalFileRecord::class,
         SoundProfile::class,
-        PlayHistoryEntry::class
+        PlayHistoryEntry::class,
+        SavedPreset::class,
+        RememberedLoop::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = true
 )
 abstract class OndaluneDatabase : RoomDatabase() {
     abstract fun dao(): OndaluneDao
+    abstract fun savedPresetDao(): SavedPresetDao
 
     companion object {
         @Volatile
@@ -592,6 +632,62 @@ abstract class OndaluneDatabase : RoomDatabase() {
             }
         }
 
+        /** Replace legacy embedded sound columns with the shared recipe format. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE sound_profiles_new (serverId INTEGER NOT NULL, scope TEXT NOT NULL, scopeId TEXT NOT NULL, recipe TEXT NOT NULL, name TEXT, updatedAt INTEGER NOT NULL, PRIMARY KEY(serverId, scope, scopeId))")
+                db.execSQL("CREATE TABLE play_history_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, serverId INTEGER NOT NULL, trackId TEXT NOT NULL, playedAt INTEGER NOT NULL, recipe TEXT NOT NULL, hadProfile INTEGER NOT NULL)")
+                for (table in listOf("sound_profiles", "play_history")) {
+                    db.query("SELECT * FROM $table").use { cursor ->
+                        fun text(column: String) = cursor.getString(cursor.getColumnIndexOrThrow(column))
+                        fun number(column: String) = cursor.getFloat(cursor.getColumnIndexOrThrow(column))
+                        fun long(column: String) = cursor.getLong(cursor.getColumnIndexOrThrow(column))
+                        while (cursor.moveToNext()) {
+                            val key = if (table == "sound_profiles") "profile:${long("serverId")}:${text("scope")}:${text("scopeId")}" else "history:${long("id")}"
+                            // A migration that throws fails every start-up from then on, so a row
+                            // that will not convert keeps its place with a neutral sound instead.
+                            val recipe = runCatching {
+                                val stored = StoredSound(
+                                    speed = number("speed"), pitchMode = text("pitchMode"),
+                                    independentPitchRatio = number("independentPitchRatio"),
+                                    reverbEnabled = long("reverbEnabled") != 0L, reverbPreset = text("reverbPreset"),
+                                    wetDryMix = number("wetDryMix"), roomSize = number("roomSize"),
+                                    decay = number("decay"), damping = number("damping"),
+                                    eqPreset = text("eqPreset"), eqBandsDb = text("eqBandsDb")
+                                )
+                                RecipeCodec.encode(stored.toRecipe(legacyRecipeId(key)))
+                            }.getOrElse { RecipeCodec.encode(SoundRecipe(id = legacyRecipeId(key))) }
+                            if (table == "sound_profiles") {
+                                db.execSQL("INSERT INTO sound_profiles_new VALUES (?, ?, ?, ?, ?, ?)", arrayOf(
+                                    long("serverId"), text("scope"), text("scopeId"), recipe,
+                                    cursor.getString(cursor.getColumnIndexOrThrow("name")), long("updatedAt")
+                                ))
+                            } else {
+                                db.execSQL("INSERT INTO play_history_new VALUES (?, ?, ?, ?, ?, ?)", arrayOf(
+                                    long("id"), long("serverId"), text("trackId"), long("playedAt"), recipe, long("hadProfile")
+                                ))
+                            }
+                        }
+                    }
+                    db.execSQL("DROP TABLE $table")
+                    db.execSQL("ALTER TABLE ${table}_new RENAME TO $table")
+                }
+                db.execSQL("CREATE TABLE presets (id TEXT NOT NULL PRIMARY KEY, recipe TEXT NOT NULL, source TEXT NOT NULL, galleryPath TEXT, galleryUser TEXT, updatedAt INTEGER NOT NULL)")
+                db.execSQL("ALTER TABLE subsonic_tracks ADD COLUMN musicBrainzId TEXT")
+            }
+        }
+
+        /**
+         * Remembered loops: a stretch of one song, kept apart from sound profiles. Keyed by server
+         * as well as track, like every other per-song table, since a track id is only unique
+         * within its own server.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS remembered_loop (serverId INTEGER NOT NULL, trackId TEXT NOT NULL, atMs INTEGER NOT NULL, lengthMs INTEGER NOT NULL, repeats INTEGER NOT NULL, PRIMARY KEY(serverId, trackId, atMs))")
+            }
+        }
+
         fun getInstance(context: Context): OndaluneDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -599,7 +695,7 @@ abstract class OndaluneDatabase : RoomDatabase() {
                     OndaluneDatabase::class.java,
                     "ondalune_opensubsonic.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

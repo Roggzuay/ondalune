@@ -41,6 +41,14 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.activity.compose.BackHandler
+import io.github.roggzuay.ondalune.data.recipe.RecipeSound
+import io.github.roggzuay.ondalune.ui.viewmodel.LoopUi
+import io.github.roggzuay.ondalune.ui.viewmodel.SoundShortcut
+import io.github.roggzuay.ondalune.ui.screens.sound.PlayerShortcutState
+import io.github.roggzuay.ondalune.ui.screens.sound.ShortcutRing
+import io.github.roggzuay.ondalune.ui.screens.sound.ShortcutMenu
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -565,7 +573,24 @@ fun NowPlayingStudioOverlay(
     onChooseLyrics: (RankedCandidate) -> Unit = {},
     onUseServerLyrics: () -> Unit = {},
     onRestoreLyrics: () -> Unit = {},
+    liveSound: RecipeSound = RecipeSound(),
+    loopUi: LoopUi = LoopUi(),
+    onSoundChange: (((RecipeSound) -> RecipeSound) -> Unit) = {},
+    onShortcutReset: (SoundShortcut) -> Unit = {},
+    onResetAllSound: () -> Unit = {},
+    onPlayPress: () -> Unit = {},
+    onLoopFire: () -> Boolean = { false },
+    onLoopLength: (Float) -> Unit = {},
+    onLoopRepeats: (Int) -> Unit = {},
+    onLoopRemember: (Boolean) -> Unit = {},
+    onLoopStop: () -> Unit = {},
+    onAllSounds: () -> Unit = {},
 ) {
+    val shortcuts = remember(track.serverId, track.id) { PlayerShortcutState() }
+    val shortcutHaptics = LocalHapticFeedback.current
+    val collapsePlayer = { shortcuts.close(); onCollapse() }
+    LaunchedEffect(activeTab) { if (activeTab != NowPlayingSheetTab.COVER) shortcuts.close() }
+
     val isUpNextBottomSheetOpen = activeTab == NowPlayingSheetTab.QUEUE
     var showAudioDetails by remember { mutableStateOf(false) }
     if (showAudioDetails && audioQuality != null) {
@@ -585,7 +610,9 @@ fun NowPlayingStudioOverlay(
         )
     }
     BackHandler {
-        if (activeTab != NowPlayingSheetTab.COVER) onSelectTab(NowPlayingSheetTab.COVER) else onCollapse()
+        if (shortcuts.ringOpen) shortcuts.dismissRing()
+        else if (shortcuts.openShortcut != null) shortcuts.closeMenu()
+        else if (activeTab != NowPlayingSheetTab.COVER) onSelectTab(NowPlayingSheetTab.COVER) else collapsePlayer()
     }
 
     val lyricsOpen = activeTab == NowPlayingSheetTab.LYRICS
@@ -600,7 +627,7 @@ fun NowPlayingStudioOverlay(
     val onSwipeDownFinish: (Float) -> Unit = { velocityY ->
         if (!sheet.release(scope, velocityY, startedOpen = true)) {
             hapticManager.performSubtleTick()
-            onCollapse()
+            collapsePlayer()
         }
     }
     // Everything but the cover fades in over the second half of opening, rising slightly.
@@ -671,7 +698,7 @@ fun NowPlayingStudioOverlay(
             }
             // Read in layer and draw blocks only: it moves every frame of the change.
             val lyricsShown = animateFloatAsState(
-                targetValue = if (lyricsOpen) 1f else 0f,
+                targetValue = if (lyricsOpen || shortcuts.openShortcut != null) 1f else 0f,
                 animationSpec = tween(320, easing = FastOutSlowInEasing),
                 label = "lyricsShown"
             )
@@ -700,10 +727,10 @@ fun NowPlayingStudioOverlay(
             // tap brings the rest back. Anything that takes the artwork away brings it back too.
             var bare by remember { mutableStateOf(false) }
             val motionShowing by remember { derivedStateOf { motionFull.floatValue > 0.5f } }
-            if (bare && (!motionShowing || lyricsOpen || isUpNextBottomSheetOpen)) SideEffect { bare = false }
+            if (bare && (!motionShowing || lyricsOpen || shortcuts.openShortcut != null || shortcuts.ringOpen || isUpNextBottomSheetOpen)) SideEffect { bare = false }
             val bareShown = animateFloatAsState(if (bare) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "bare")
             if (!wide && !tablet) {
-                val fullyOpen by remember(lyricsOpen) { derivedStateOf { sheet.fraction >= 0.999f && !lyricsOpen } }
+                val fullyOpen by remember(lyricsOpen, shortcuts) { derivedStateOf { sheet.fraction >= 0.999f && !lyricsOpen && shortcuts.openShortcut == null } }
                 MotionBackdrop(
                     track = track,
                     playerOpen = fullyOpen,
@@ -752,7 +779,7 @@ fun NowPlayingStudioOverlay(
                         showSpeedResetHint = showSpeedResetHint,
                         castSupported = castSupported,
                         castOn = castOn,
-                        onCollapse = onCollapse,
+                        onCollapse = collapsePlayer,
                         onOpenSonicLab = onOpenSonicLab,
                         onOpenSpeedPitchSheet = onOpenSpeedPitchSheet,
                         onResetSpeedPitch = onResetSpeedPitch,
@@ -763,9 +790,13 @@ fun NowPlayingStudioOverlay(
             }
             // The lyrics come up where the cover is; nothing below them moves.
             val lyricsSlot = @Composable { slot: Modifier ->
-                Box(slot) {
+                Box(slot.padding(horizontal = if (shortcuts.openShortcut != null) 12.dp else 0.dp)) {
+                    shortcuts.openShortcut?.let { shortcut ->
+                        ShortcutMenu(shortcut, liveSound, loopUi.tempoBpm, loopUi, onSoundChange,
+                            onLoopLength, onLoopRepeats, onLoopRemember, shortcuts::closeMenu)
+                    }
                     AnimatedVisibility(
-                        visible = lyricsOpen,
+                        visible = lyricsOpen && shortcuts.openShortcut == null,
                         enter = fadeIn(tween(320, delayMillis = 80)) +
                             slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 10 },
                         exit = fadeOut(tween(200))
@@ -808,6 +839,18 @@ fun NowPlayingStudioOverlay(
                         download = download,
                         onSelectTab = onSelectTab,
                         onTogglePlay = onTogglePlay,
+                        onPlayPress = onPlayPress,
+                        onPlayLongPress = {
+                            shortcuts.closeMenu()
+                            onSelectTab(NowPlayingSheetTab.COVER)
+                            shortcuts.ringOpen = true
+                            shortcutHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        shortcutRing = {
+                            ShortcutRing(shortcuts.ringOpen, liveSound, loopUi,
+                                { shortcuts.choose(it, liveSound, loopUi, onSoundChange, onShortcutReset, onLoopFire, onLoopStop) },
+                                onAllSounds, onResetAllSound, shortcuts::dismissRing)
+                        },
                         onSkipPrevious = onSkipPrevious,
                         onSkipNext = onSkipNext,
                         onSeek = onSeek,
@@ -840,7 +883,8 @@ fun NowPlayingStudioOverlay(
                 if (tablet) {
                     val cover = @Composable { area: Modifier ->
                         BoxWithConstraints(area, contentAlignment = Alignment.Center) {
-                            TabletCoverCard(
+                            if (shortcuts.openShortcut != null) lyricsSlot(Modifier.fillMaxSize())
+                            else TabletCoverCard(
                                 track = track,
                                 onSkipNext = onSkipNext,
                                 onSkipPrevious = onSwipePrevious,
@@ -881,7 +925,7 @@ fun NowPlayingStudioOverlay(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                                    if (!lyricsOpen) cover(Modifier.fillMaxSize())
+                                    if (!lyricsOpen && shortcuts.openShortcut == null) cover(Modifier.fillMaxSize())
                                     lyricsSlot(Modifier.fillMaxSize())
                                 }
                                 controls(Modifier.fillMaxWidth())
@@ -1617,7 +1661,10 @@ private fun PlayerControls(
     /** Lyrics open beside the cover (tablet landscape): keep the title and transport. */
     keepDetails: Boolean = false,
     /** Only the play buttons stay, settled at the bottom, over the moving artwork. */
-    bare: Boolean = false
+    bare: Boolean = false,
+    onPlayPress: (() -> Unit)? = null,
+    onPlayLongPress: (() -> Unit)? = null,
+    shortcutRing: @Composable () -> Unit = {}
 ) {
     val scroll = rememberScrollState()
     // The title and artist sit on the tail of the cover's fade: a soft halo in the surface colour
@@ -1739,14 +1786,19 @@ private fun PlayerControls(
             exit = shrinkVertically(tween(320, easing = FastOutSlowInEasing)) +
                 slideOutVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200))
         ) {
-            ExpressiveTransportGroup(
-                isPlaying = isPlaying,
-                isBuffering = isBuffering,
-                onSkipPrevious = onSkipPrevious,
-                onTogglePlay = onTogglePlay,
-                onSkipNext = onSkipNext,
-                modifier = Modifier.padding(top = 18.dp)
-            )
+            Box {
+                ExpressiveTransportGroup(
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    onSkipPrevious = onSkipPrevious,
+                    onTogglePlay = onTogglePlay,
+                    onSkipNext = onSkipNext,
+                    modifier = Modifier.padding(top = 18.dp),
+                    onPlayPress = onPlayPress,
+                    onPlayLongPress = onPlayLongPress
+                )
+                shortcutRing()
+            }
         }
 
         // Volume sits between the transport and the row of toggles, as the foot of the controls.

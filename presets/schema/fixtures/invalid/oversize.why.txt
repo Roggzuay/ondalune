@@ -1,0 +1,1 @@
+The file is 32769 bytes: an otherwise valid recipe padded with trailing whitespace. The limit is 32768 bytes. JSON Schema cannot state a byte size, so the gallery check must test the size itself; the schema alone accepts this file.

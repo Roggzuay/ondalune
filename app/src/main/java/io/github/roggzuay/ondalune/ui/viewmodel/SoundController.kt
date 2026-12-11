@@ -8,10 +8,39 @@ import io.github.roggzuay.ondalune.data.model.ReverbPreset
 import io.github.roggzuay.ondalune.data.model.ReverbState
 import io.github.roggzuay.ondalune.data.model.SoundSnapshot
 import io.github.roggzuay.ondalune.data.model.SpeedPitchState
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.RecipeResult
+import io.github.roggzuay.ondalune.data.recipe.SoundRecipe
+import io.github.roggzuay.ondalune.data.recipe.RecipeSound
+import io.github.roggzuay.ondalune.data.recipe.RecipeEq
+import io.github.roggzuay.ondalune.data.recipe.toRecipeSound
+import io.github.roggzuay.ondalune.data.recipe.toSnapshot
+import io.github.roggzuay.ondalune.ui.screens.sound.defaultFilter
+import io.github.roggzuay.ondalune.ui.screens.sound.defaultEcho
+import io.github.roggzuay.ondalune.ui.screens.sound.defaultLofi
+import io.github.roggzuay.ondalune.ui.screens.sound.defaultPunch
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+enum class SoundShortcut { PUNCH, LOFI, ECHO, FILTER, LOOP }
+
+fun RecipeSound.isOn(shortcut: SoundShortcut): Boolean = when (shortcut) {
+    SoundShortcut.PUNCH -> punch != null
+    SoundShortcut.LOFI -> lofi != null
+    SoundShortcut.ECHO -> echo != null
+    SoundShortcut.FILTER -> filter?.mode?.let { it != io.github.roggzuay.ondalune.data.recipe.FilterMode.OFF } == true
+    SoundShortcut.LOOP -> false
+}
+
+fun RecipeSound.withShortcutDefault(shortcut: SoundShortcut): RecipeSound = when (shortcut) {
+    SoundShortcut.PUNCH -> copy(punch = defaultPunch)
+    SoundShortcut.LOFI -> copy(lofi = defaultLofi)
+    SoundShortcut.ECHO -> copy(echo = defaultEcho)
+    SoundShortcut.FILTER -> copy(filter = defaultFilter)
+    SoundShortcut.LOOP -> this
+}
 
 /**
  * The sound settings: speed and pitch, live reverb and the equalizer, saved between launches and
@@ -22,10 +51,14 @@ class SoundController(
     private val engine: OndaluneAudioEngine,
     private val showBanner: (String) -> Unit,
 ) {
-    private val _speedPitchState = MutableStateFlow(loadPersistedSpeedPitchState())
+    private val initialSnapshot = loadSnapshot()
+    private val _liveSound = MutableStateFlow(initialSnapshot.toRecipeSound(includeEq = true))
+    val liveSound: StateFlow<RecipeSound> = _liveSound.asStateFlow()
+    val effectsSupported: StateFlow<Boolean> = engine.effectsSupported
+    private val _speedPitchState = MutableStateFlow(initialSnapshot.speedPitch)
     val speedPitchState: StateFlow<SpeedPitchState> = _speedPitchState.asStateFlow()
 
-    private val _reverbState = MutableStateFlow(loadPersistedReverbState())
+    private val _reverbState = MutableStateFlow(initialSnapshot.reverb)
     val reverbState: StateFlow<ReverbState> = _reverbState.asStateFlow()
 
     // Shown once per install, new or upgraded: the player's speed button resets on a long press.
@@ -37,15 +70,15 @@ class SoundController(
         prefs.edit().putBoolean("hint_speed_hold_reset", true).apply()
     }
 
-    private val _equalizerPreset = MutableStateFlow(
-        runCatching {
-            EqualizerPreset.valueOf(prefs.getString("eq_preset", EqualizerPreset.FLAT_STUDIO.name)!!)
-        }.getOrDefault(EqualizerPreset.FLAT_STUDIO)
-    )
+    private val _equalizerPreset = MutableStateFlow(initialSnapshot.eqPreset)
     val equalizerPreset: StateFlow<EqualizerPreset> = _equalizerPreset.asStateFlow()
 
-    private val _customEqBands = MutableStateFlow(loadPersistedBands(_equalizerPreset.value))
+    private val _customEqBands = MutableStateFlow(initialSnapshot.eqBandsDb)
     val customEqBands: StateFlow<List<Float>> = _customEqBands.asStateFlow()
+    private val _bassDb = MutableStateFlow(initialSnapshot.bassDb)
+    val bassDb: StateFlow<Float> = _bassDb.asStateFlow()
+    private val _trebleDb = MutableStateFlow(initialSnapshot.trebleDb)
+    val trebleDb: StateFlow<Float> = _trebleDb.asStateFlow()
 
     // =========================================================================
     // Your own equalizer curves
@@ -77,7 +110,7 @@ class SoundController(
 
     fun applyEqCurve(curve: EqCurve) {
         _customEqBands.value = curve.bandsDb
-        engine.setEqualizerBandsDb(curve.bandsDb)
+        applyEqToEngine()
         persistBands(curve.bandsDb)
         refreshPendingSave()
     }
@@ -134,8 +167,44 @@ class SoundController(
         speedPitch = _speedPitchState.value,
         reverb = _reverbState.value,
         eqPreset = _equalizerPreset.value,
-        eqBandsDb = _customEqBands.value
+        eqBandsDb = _customEqBands.value,
+        bassDb = _bassDb.value,
+        trebleDb = _trebleDb.value,
+        effects = _liveSound.value.copy(speed = null, pitch = null, eq = null, reverb = null)
     )
+
+    /** Accept only whole, valid recipes. A bad intermediate UI value leaves the sound untouched. */
+    fun updateLiveSound(transform: (RecipeSound) -> RecipeSound) {
+        val candidate = runCatching {
+            val proposed = transform(_liveSound.value)
+            (RecipeCodec.decode(RecipeCodec.encode(SoundRecipe("live", sound = proposed))) as? RecipeResult.Ok)?.recipe?.sound
+        }.getOrNull() ?: return
+        previewBlend(candidate.toSnapshot(currentSnapshot()))
+        persistSpeedPitchState(_speedPitchState.value)
+        persistReverbState(_reverbState.value)
+        prefs.edit().putString("eq_preset", _equalizerPreset.value.name).apply()
+        persistBands(_customEqBands.value)
+        persistShelves()
+        refreshPendingSave()
+    }
+
+    fun resetShortcut(shortcut: SoundShortcut) {
+        if (shortcut == SoundShortcut.LOOP) return
+        updateLiveSound { when (shortcut) {
+            SoundShortcut.PUNCH -> it.copy(punch = null)
+            SoundShortcut.LOFI -> it.copy(lofi = null)
+            SoundShortcut.ECHO -> it.copy(echo = null)
+            SoundShortcut.FILTER -> it.copy(filter = null)
+            SoundShortcut.LOOP -> it
+        } }
+    }
+
+    /** The lab's Reset all leaves speed, pitch, reverb and saved curves as the listener set them. */
+    fun resetEqAndEffects() {
+        selectEqualizerPreset(EqualizerPreset.FLAT_STUDIO)
+        updateLiveSound { it.copy(eq = RecipeEq(List(5) { 0f }), vinyl = null, filter = null, echo = null,
+            movement = null, pan8d = null, width = null, warmth = null, lofi = null, punch = null) }
+    }
 
     /**
      * A song started. The sound carries over, as it always has, but it becomes the new baseline:
@@ -147,8 +216,12 @@ class SoundController(
         _pendingSave.value = null
     }
 
+    /** A backup changed the preferences while this controller was alive. */
+    fun reload() = applySnapshot(loadSnapshot())
+
     /** Puts a saved sound back, in one go, without offering to save it again. */
     fun applySnapshot(snapshot: SoundSnapshot) {
+        _liveSound.value = snapshot.toRecipeSound(includeEq = true)
         _speedPitchState.value = snapshot.speedPitch
         persistSpeedPitchState(snapshot.speedPitch)
         val reverb = snapshot.reverb.sanitized()
@@ -156,11 +229,15 @@ class SoundController(
         persistReverbState(reverb)
         _equalizerPreset.value = snapshot.eqPreset
         _customEqBands.value = snapshot.eqBandsDb
+        _bassDb.value = snapshot.bassDb.coerceIn(-12f, 12f)
+        _trebleDb.value = snapshot.trebleDb.coerceIn(-12f, 12f)
         prefs.edit().putString("eq_preset", snapshot.eqPreset.name).apply()
         persistBands(snapshot.eqBandsDb)
         engine.setSpeedAndPitch(snapshot.speedPitch.speed, snapshot.speedPitch.effectivePitch)
         engine.setReverbState(reverb)
-        engine.setEqualizerBandsDb(snapshot.eqBandsDb)
+        applyEqToEngine()
+        persistShelves()
+        persistRecipe()
         baseline = snapshot
         saveDismissed = false
         _pendingSave.value = null
@@ -176,14 +253,18 @@ class SoundController(
      * watching the song travel is the point. [applySnapshot] lands it and writes once.
      */
     fun previewBlend(snapshot: SoundSnapshot) {
+        _liveSound.value = snapshot.toRecipeSound(includeEq = true)
         _speedPitchState.value = snapshot.speedPitch
         val reverb = snapshot.reverb.sanitized()
         _reverbState.value = reverb
         _equalizerPreset.value = snapshot.eqPreset
         _customEqBands.value = snapshot.eqBandsDb
+        _bassDb.value = snapshot.bassDb.coerceIn(-12f, 12f)
+        _trebleDb.value = snapshot.trebleDb.coerceIn(-12f, 12f)
         engine.setSpeedAndPitch(snapshot.speedPitch.speed, snapshot.speedPitch.effectivePitch)
         engine.setReverbState(reverb)
-        engine.setEqualizerBandsDb(snapshot.eqBandsDb)
+        applyEqToEngine()
+        applyRecipeToEngine()
     }
 
     /** Keeps the sound, drops the offer to save it, until the next song. */
@@ -209,6 +290,7 @@ class SoundController(
     private fun refreshPendingSave() {
         // Before the dismissed check: a slide has to stop even when no save card is wanted.
         onChangedByHand?.invoke()
+        persistRecipe()
         if (saveDismissed) return
         val now = currentSnapshot()
         _pendingSave.value = if (now.differsFrom(baseline) && !now.isNeutral) now else null
@@ -387,6 +469,56 @@ class SoundController(
     // SharedPreferences Persistence Helpers
     // =========================================================================
 
+    private fun loadSnapshot(): SoundSnapshot {
+        val preset = runCatching { EqualizerPreset.valueOf(prefs.getString("eq_preset", "FLAT_STUDIO")!!) }
+            .getOrDefault(EqualizerPreset.FLAT_STUDIO)
+        val reverb = loadPersistedReverbState().takeIf { it.isActivelyProcessing } ?: ReverbState()
+        val legacy = SoundSnapshot(loadPersistedSpeedPitchState(), reverb, preset,
+            loadPersistedBands(preset), cleanDb(prefs.getFloat("eq_bass", 0f)), cleanDb(prefs.getFloat("eq_treble", 0f)))
+        val recipe = listOf("sound_live", "dsp_recipe").firstNotNullOfOrNull { key ->
+            (RecipeCodec.decode(prefs.getString(key, "").orEmpty()) as? RecipeResult.Ok)?.recipe
+        }
+        val snapshot = recipe?.sound?.toSnapshot(legacy)?.copy(
+            // A named curve is UI metadata; recipes carry its actual band values.
+            eqPreset = preset
+        ) ?: legacy
+        val encoded = RecipeCodec.encode(SoundRecipe("live", sound = snapshot.toRecipeSound(includeEq = true)))
+        prefs.edit().putString("sound_live", encoded).putString("dsp_recipe", encoded).apply()
+        return snapshot
+    }
+
+    private fun persistRecipe() {
+        _liveSound.value = currentSnapshot().toRecipeSound(includeEq = true)
+        val encoded = RecipeCodec.encode(SoundRecipe(id = "live", sound = _liveSound.value))
+        prefs.edit().putString("sound_live", encoded).putString("dsp_recipe", encoded).apply()
+        applyRecipeToEngine()
+    }
+
+    private fun applyRecipeToEngine() = engine.setRecipeSound(_liveSound.value,
+        RecipeEq(_customEqBands.value, _bassDb.value, _trebleDb.value))
+
+    private fun cleanDb(value: Float): Float = if (value.isFinite()) value.coerceIn(-12f, 12f) else 0f
+
+    private fun persistShelves() {
+        prefs.edit().putFloat("eq_bass", _bassDb.value).putFloat("eq_treble", _trebleDb.value).apply()
+    }
+
+    private fun applyEqToEngine() = engine.setEqualizerBandsDb(_customEqBands.value, _bassDb.value, _trebleDb.value)
+
+    fun updateBassDb(gainDb: Float) {
+        _bassDb.value = cleanDb(gainDb)
+        applyEqToEngine()
+        persistShelves()
+        refreshPendingSave()
+    }
+
+    fun updateTrebleDb(gainDb: Float) {
+        _trebleDb.value = cleanDb(gainDb)
+        applyEqToEngine()
+        persistShelves()
+        refreshPendingSave()
+    }
+
     private fun loadPersistedSpeedPitchState(): SpeedPitchState {
         val speed = prefs.getFloat("dsp_speed", 1.0f).coerceIn(0.80f, 2.00f)
         val modeName = prefs.getString("dsp_pitch_mode", PitchCorrectionMode.TIME_STRETCH_PRESERVE_PITCH.name)
@@ -439,7 +571,7 @@ class SoundController(
         _customEqBands.value = preset.bandsDb
         prefs.edit().putString("eq_preset", preset.name).apply()
         persistBands(preset.bandsDb)
-        engine.setEqualizerBandsDb(preset.bandsDb)
+        applyEqToEngine()
         refreshPendingSave()
     }
 
@@ -448,7 +580,7 @@ class SoundController(
         if (bandIndex in currentList.indices) {
             currentList[bandIndex] = gainDb.coerceIn(-12f, 12f)
             _customEqBands.value = currentList
-            engine.setEqualizerBandsDb(currentList)
+            applyEqToEngine()
             persistBands(currentList)
             refreshPendingSave()
         }
@@ -458,7 +590,8 @@ class SoundController(
     fun applyToEngine() {
         engine.setSpeedAndPitch(_speedPitchState.value.speed, _speedPitchState.value.effectivePitch)
         engine.setReverbState(_reverbState.value)
-        engine.setEqualizerBandsDb(_customEqBands.value)
+        applyEqToEngine()
+        persistRecipe()
     }
 }
 

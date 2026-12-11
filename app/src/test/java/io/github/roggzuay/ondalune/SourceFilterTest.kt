@@ -23,6 +23,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.toRecipe
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -169,7 +171,7 @@ class SourceFilterTest {
         val sound = SoundSnapshot(speedPitch = SpeedPitchState(speed = 0.8f)).stored()
         val serverSong = dao.getTracksForServerOnce(serverId).first()
         for (song in listOf(serverSong, dao.getTracksForServerOnce(ytmId).first())) {
-            dao.recordPlay(PlayHistoryEntry(serverId = song.serverId, trackId = song.id, playedAt = System.currentTimeMillis(), sound = sound))
+            dao.recordPlay(PlayHistoryEntry(serverId = song.serverId, trackId = song.id, playedAt = System.currentTimeMillis(), recipe = RecipeCodec.encode(sound.toRecipe("test"))))
         }
         try {
             waitFor("both sound histories") { vm.soundPlays.value.map { it.track.serverId }.toSet() == setOf(serverId, ytmId) }

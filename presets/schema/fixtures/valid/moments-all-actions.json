@@ -1,0 +1,27 @@
+{
+  "format": "ondalune-preset",
+  "version": 1,
+  "id": "6f1d2c3a-0b4e-4c7a-9d58-1a2b3c4d5e05",
+  "name": "Every mark",
+  "madeOn": { "title": "Night Swim", "artist": "The Tidepools", "durationMs": 214000, "bpm": 92.5 },
+  "sound": { "speed": 0.95 },
+  "moments": [
+    { "atMs": 4000, "action": "start" },
+    { "atMs": 8000, "action": "fadeIn", "ms": 3000 },
+    { "atMs": 30000, "action": "loop", "lengthBeats": 8, "repeats": 3 },
+    { "atMs": 52000, "action": "loop", "lengthMs": 1800, "repeats": 4 },
+    { "atMs": 70000, "action": "stutter", "sliceBeats": 0.125, "holdMs": 900 },
+    { "atMs": 80000, "action": "stutter", "sliceMs": 120, "holdMs": 600 },
+    {
+      "atMs": 100000,
+      "action": "change",
+      "glideMs": 1500,
+      "set": {
+        "echo": { "timeMs": 375, "feedback": 0.6, "mix": 0.5, "pingPong": false, "toneHz": 4000 },
+        "width": 1.8
+      }
+    },
+    { "atMs": 190000, "action": "fadeOut", "ms": 5000 },
+    { "atMs": 200000, "action": "end", "fadeMs": 2000 }
+  ]
+}

@@ -1,0 +1,1 @@
+eq.bandsDb has 4 values; it must have exactly 5.

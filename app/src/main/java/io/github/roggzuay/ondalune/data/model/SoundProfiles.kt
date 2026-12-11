@@ -1,8 +1,9 @@
 package io.github.roggzuay.ondalune.data.model
 
-import androidx.room.Embedded
 import androidx.room.Entity
+import androidx.room.Ignore
 import androidx.room.PrimaryKey
+import io.github.roggzuay.ondalune.data.recipe.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -46,11 +47,15 @@ data class SoundProfile(
     /** A [SoundProfileScope] name. */
     val scope: String,
     val scopeId: String,
-    @Embedded val sound: StoredSound = StoredSound(),
+    val recipe: String,
     /** Room for a named profile later; nothing sets it yet. */
     val name: String? = null,
     val updatedAt: Long = 0L
-)
+) {
+    @get:Ignore
+    val sound: SoundRecipe get() = (RecipeCodec.decode(recipe) as? RecipeResult.Ok)?.recipe
+        ?: SoundRecipe(id = legacyRecipeId("profile:$serverId:$scope:$scopeId"))
+}
 
 /** One play, with whatever the sound was doing while it played. */
 @Entity(tableName = "play_history")
@@ -59,10 +64,14 @@ data class PlayHistoryEntry(
     val serverId: Long,
     val trackId: String,
     val playedAt: Long,
-    @Embedded val sound: StoredSound = StoredSound(),
+    val recipe: String,
     /** The song had a saved profile when it played, whether or not it was applied. */
     val hadProfile: Boolean = false
-)
+) {
+    @get:Ignore
+    val sound: SoundRecipe get() = (RecipeCodec.decode(recipe) as? RecipeResult.Ok)?.recipe
+        ?: SoundRecipe(id = legacyRecipeId("history:$id"))
+}
 
 /** How many plays are kept. Older rows are dropped as new ones arrive. */
 const val PlayHistoryLimit = 500
@@ -76,20 +85,26 @@ data class SoundSnapshot(
     val speedPitch: SpeedPitchState = SpeedPitchState(),
     val reverb: ReverbState = ReverbState(),
     val eqPreset: EqualizerPreset = EqualizerPreset.FLAT_STUDIO,
-    val eqBandsDb: List<Float> = EqualizerPreset.FLAT_STUDIO.bandsDb
+    val eqBandsDb: List<Float> = EqualizerPreset.FLAT_STUDIO.bandsDb,
+    val bassDb: Float = 0f,
+    val trebleDb: Float = 0f,
+    /** Extra recipe effects; the legacy fields above remain authoritative for their controls. */
+    val effects: RecipeSound = RecipeSound()
 ) {
     /** Nothing is being done to the sound: play it as it was mastered. */
     val isNeutral: Boolean
         get() = abs(speedPitch.speed - 1f) < SpeedEpsilon &&
             abs(speedPitch.effectivePitch - 1f) < PitchEpsilon &&
             !reverb.isActivelyProcessing &&
-            eqBandsDb.all { abs(it) < BandEpsilon }
+            eqBandsDb.all { abs(it) < BandEpsilon } && abs(bassDb) < BandEpsilon && abs(trebleDb) < BandEpsilon &&
+            effects.effectLabels().isEmpty()
 
     /**
      * Whether this sound is meaningfully different from [other]. Floats are compared with a little
      * slack so dragging a slider back to where it was doesn't count as a change.
      */
     fun differsFrom(other: SoundSnapshot): Boolean {
+        if (effects != other.effects) return true
         if (abs(speedPitch.speed - other.speedPitch.speed) >= SpeedEpsilon) return true
         if (speedPitch.pitchMode != other.speedPitch.pitchMode) return true
         if (abs(speedPitch.effectivePitch - other.speedPitch.effectivePitch) >= PitchEpsilon) return true
@@ -103,6 +118,7 @@ data class SoundSnapshot(
         }
         if (eqPreset != other.eqPreset) return true
         if (eqBandsDb.size != other.eqBandsDb.size) return true
+        if (abs(bassDb - other.bassDb) >= BandEpsilon || abs(trebleDb - other.trebleDb) >= BandEpsilon) return true
         return eqBandsDb.indices.any { abs(eqBandsDb[it] - other.eqBandsDb[it]) >= BandEpsilon }
     }
 
@@ -123,9 +139,10 @@ data class SoundSnapshot(
             if (reverb.isActivelyProcessing) {
                 parts += "${reverb.preset.label} ${(reverb.wetDryMix * 100).roundToInt()}%"
             }
-            if (eqPreset != EqualizerPreset.FLAT_STUDIO || eqBandsDb.any { abs(it) >= BandEpsilon }) {
+            if (eqPreset != EqualizerPreset.FLAT_STUDIO || eqBandsDb.any { abs(it) >= BandEpsilon } || abs(bassDb) >= BandEpsilon || abs(trebleDb) >= BandEpsilon) {
                 parts += eqPreset.label
             }
+            parts += effects.effectLabels()
             return if (parts.isEmpty()) "As mastered" else parts.joinToString(" · ")
         }
 
@@ -138,8 +155,8 @@ data class SoundSnapshot(
                 String.format(java.util.Locale.US, "%+.0f st", speedPitch.effectiveSemitones)
             reverb.isActivelyProcessing -> "Reverb"
             eqPreset != EqualizerPreset.FLAT_STUDIO -> eqPreset.label
-            eqBandsDb.any { abs(it) >= BandEpsilon } -> "EQ"
-            else -> null
+            eqBandsDb.any { abs(it) >= BandEpsilon } || abs(bassDb) >= BandEpsilon || abs(trebleDb) >= BandEpsilon -> "EQ"
+            else -> effects.effectLabels().firstOrNull()
         }
 
     fun stored(): StoredSound = StoredSound(
@@ -172,15 +189,17 @@ fun StoredSound.snapshot(): SoundSnapshot {
         .getOrDefault(PitchCorrectionMode.TIME_STRETCH_PRESERVE_PITCH)
     val preset = runCatching { ReverbPreset.valueOf(reverbPreset) }.getOrDefault(ReverbPreset.OFF)
     val eq = runCatching { EqualizerPreset.valueOf(eqPreset) }.getOrDefault(EqualizerPreset.FLAT_STUDIO)
+    // coerceIn lets NaN through, and "NaN" parses as a Float: a non-finite value falls back here
+    // rather than reaching the recipe encoder, which refuses it.
     val bands = eqBandsDb.split(',')
-        .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
+        .mapNotNull { it.trim().toFloatOrNull()?.takeUnless(Float::isNaN)?.coerceIn(-12f, 12f) }
         .takeIf { it.size == eq.bandsDb.size }
         ?: eq.bandsDb
     return SoundSnapshot(
         speedPitch = SpeedPitchState(
-            speed = speed.coerceIn(0.80f, 2.00f),
+            speed = if (speed.isNaN()) 1f else speed.coerceIn(0.80f, 2.00f),
             pitchMode = mode,
-            independentPitchRatio = independentPitchRatio.coerceIn(0.50f, 2.00f)
+            independentPitchRatio = if (independentPitchRatio.isNaN()) 1f else independentPitchRatio.coerceIn(0.50f, 2.00f)
         ),
         reverb = ReverbState(
             enabled = reverbEnabled,
@@ -269,8 +288,70 @@ fun SoundSnapshot.blendTo(target: SoundSnapshot, fraction: Float): SoundSnapshot
         },
         reverb = blended.sanitized(),
         eqPreset = target.eqPreset,
-        eqBandsDb = mixBands(eqBandsDb, target.eqBandsDb, t)
+        eqBandsDb = mixBands(eqBandsDb, target.eqBandsDb, t),
+        bassDb = mixFloat(bassDb, target.bassDb, t),
+        trebleDb = mixFloat(trebleDb, target.trebleDb, t),
+        effects = effects.blendTo(target.effects, t)
     )
+}
+
+/** Continuous parameters travel together; discrete switches happen halfway through the glide. */
+fun RecipeSound.blendTo(target: RecipeSound, fraction: Float): RecipeSound {
+    val t = fraction.coerceIn(0f, 1f)
+    if (t <= 0f) return this
+    if (t >= 1f) return target
+    fun <T> step(from: T, to: T): T = if (t < .5f) from else to
+    fun mix(from: Float, to: Float) = mixFloat(from, to, t)
+    fun <T> effect(from: T?, to: T?, neutral: (T) -> T, blend: (T, T) -> T): T? {
+        if (step(from, to) == null) return null
+        val a = from ?: neutral(to!!)
+        val b = to ?: neutral(from!!)
+        return blend(a, b)
+    }
+    return RecipeSound(
+        speed = if (speed == null && target.speed == null) null else mix(speed ?: 1f, target.speed ?: 1f),
+        pitch = effect(pitch, target.pitch, { RecipePitch(SpeedPitchState().pitchMode, 1f) }) { a, b ->
+            RecipePitch(step(a.mode, b.mode), mix(a.ratio, b.ratio))
+        },
+        // EQ resolves against the current listener curve; vinyl null returns to the global mode.
+        eq = when { eq == null -> target.eq; target.eq == null -> eq; else ->
+            RecipeEq(mixBands(eq.bandsDb, target.eq.bandsDb, t), mix(eq.bassDb, target.eq.bassDb), mix(eq.trebleDb, target.eq.trebleDb)) },
+        vinyl = step(vinyl, target.vinyl),
+        reverb = effect(reverb, target.reverb, { it.copy(enabled = false, wetDryMix = 0f) }) { a, b ->
+            ReverbState(step(a.enabled, b.enabled), step(a.preset, b.preset), mix(a.wetDryMix, b.wetDryMix),
+                mix(a.roomSize, b.roomSize), mix(a.decay, b.decay), mix(a.damping, b.damping))
+        },
+        filter = effect(filter, target.filter, { it.copy(mode = FilterMode.OFF) }) { a, b ->
+            FilterSettings(step(a.mode, b.mode), mix(a.cutoffHz, b.cutoffHz), mix(a.resonance, b.resonance))
+        },
+        echo = effect(echo, target.echo, { it.copy(mix = 0f) }) { a, b ->
+            val timing = step(a, b)
+            EchoSettings(if (a.timeMs != null && b.timeMs != null) mix(a.timeMs, b.timeMs) else timing.timeMs,
+                timing.division, mix(a.feedback, b.feedback), mix(a.mix, b.mix), step(a.pingPong, b.pingPong), mix(a.toneHz, b.toneHz))
+        },
+        movement = effect(movement, target.movement, { it.copy(kind = MovementKind.OFF, mix = 0f) }) { a, b ->
+            MovementSettings(step(a.kind, b.kind), mix(a.rateHz, b.rateHz), mix(a.depth, b.depth), mix(a.mix, b.mix), mix(a.feedback, b.feedback))
+        },
+        pan8d = effect(pan8d, target.pan8d, { it.copy(depth = 0f) }) { a, b -> AutoPanSettings(mix(a.periodSec, b.periodSec), mix(a.depth, b.depth)) },
+        width = if (width == null && target.width == null) null else mix(width ?: 1f, target.width ?: 1f),
+        warmth = if (warmth == null && target.warmth == null) null else mix(warmth ?: 0f, target.warmth ?: 0f),
+        lofi = effect(lofi, target.lofi, { it.copy(mix = 0f) }) { a, b ->
+            LofiSettings(step(a.bits, b.bits), step(a.rateReduction, b.rateReduction), mix(a.mix, b.mix))
+        },
+        punch = if (punch == null && target.punch == null) null else mix(punch ?: 0f, target.punch ?: 0f)
+    )
+}
+
+private fun RecipeSound.effectLabels(): List<String> = buildList {
+    if (filter?.mode?.let { it != FilterMode.OFF } == true) add("Filter")
+    if ((echo?.mix ?: 0f) >= SoundSnapshot.MixEpsilon) add("Echo")
+    if (movement?.kind?.let { it != MovementKind.OFF } == true && (movement?.mix ?: 0f) >= SoundSnapshot.MixEpsilon) add("Movement")
+    if ((pan8d?.depth ?: 0f) >= SoundSnapshot.MixEpsilon) add("8D pan")
+    if (abs((width ?: 1f) - 1f) >= SoundSnapshot.MixEpsilon) add("Width")
+    if ((warmth ?: 0f) >= SoundSnapshot.MixEpsilon) add("Warmth")
+    if ((lofi?.mix ?: 0f) >= SoundSnapshot.MixEpsilon) add("Lo-fi")
+    if ((punch ?: 0f) >= SoundSnapshot.MixEpsilon) add("Punch")
+    if (vinyl != null && vinyl != VinylMode.OFF) add("Vinyl")
 }
 
 private fun mixFloat(from: Float, to: Float, t: Float): Float = from + (to - from) * t
@@ -294,9 +375,9 @@ fun soundGlideEase(fraction: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-val SoundProfile.snapshot: SoundSnapshot get() = sound.snapshot()
+val SoundProfile.snapshot: SoundSnapshot get() = sound.sound.toSnapshot(SoundSnapshot())
 
-val PlayHistoryEntry.snapshot: SoundSnapshot get() = sound.snapshot()
+val PlayHistoryEntry.snapshot: SoundSnapshot get() = sound.sound.toSnapshot(SoundSnapshot())
 
 /** This play did something to the sound, so it is worth marking in the history. */
 val PlayHistoryEntry.adjusted: Boolean get() = !snapshot.isNeutral
@@ -307,12 +388,17 @@ fun soundProfileOf(
     scopeId: String,
     snapshot: SoundSnapshot,
     updatedAt: Long,
-    name: String? = null
+    name: String? = null,
+    moments: List<Moment> = emptyList()
 ): SoundProfile = SoundProfile(
     serverId = serverId,
     scope = scope.name,
     scopeId = scopeId,
-    sound = snapshot.stored(),
+    recipe = RecipeCodec.encode(SoundRecipe(
+        id = legacyRecipeId("profile:$serverId:${scope.name}:$scopeId"),
+        sound = snapshot.toRecipeSound(includeEq = snapshot.eqBandsDb.any { it != 0f } || snapshot.bassDb != 0f || snapshot.trebleDb != 0f),
+        moments = moments
+    )),
     name = name,
     updatedAt = updatedAt
 )

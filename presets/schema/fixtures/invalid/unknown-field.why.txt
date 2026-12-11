@@ -1,0 +1,1 @@
+A top-level field the format does not define ('colour'). Unknown fields are rejected at every level.

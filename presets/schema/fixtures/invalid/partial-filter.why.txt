@@ -1,0 +1,1 @@
+sound.filter has only cutoffHz. Effects are always complete: mode and resonance are required too.

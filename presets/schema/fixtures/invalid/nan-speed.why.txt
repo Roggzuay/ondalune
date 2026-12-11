@@ -1,0 +1,1 @@
+sound.speed is the bare token NaN, which is not JSON. A lenient parser (Python's json.loads accepts NaN by default) turns it into a float whose comparisons are all false, so the schema's minimum and maximum would not catch it. The gallery check must parse strictly (for example json.loads with parse_constant raising) and reject the file before it validates against the schema.

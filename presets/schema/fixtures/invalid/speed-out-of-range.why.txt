@@ -1,0 +1,1 @@
+sound.speed is 2.5; the range is 0.8 to 2.0. Out-of-range values are rejected, never clamped.

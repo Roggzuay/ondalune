@@ -19,11 +19,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.SoundRecipe
+import io.github.roggzuay.ondalune.data.recipe.toRecipeSound
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * Your listening, worked out on the phone. The numbers have to be right, and the page has to be
  * honest about the window it can actually see.
  */
+@RunWith(RobolectricTestRunner::class)
 class ListeningStatsTest {
     private val utc = TimeZone.getTimeZone("UTC")
 
@@ -69,7 +75,7 @@ class ListeningStatsTest {
     )
 
     private fun play(trackId: String, at: Long, sound: SoundSnapshot = SoundSnapshot()) =
-        PlayHistoryEntry(serverId = 1L, trackId = trackId, playedAt = at, sound = sound.stored())
+        PlayHistoryEntry(serverId = 1L, trackId = trackId, playedAt = at, recipe = RecipeCodec.encode(SoundRecipe("test", sound = sound.toRecipeSound(includeEq = true))))
 
     // ---- The windows ----
 

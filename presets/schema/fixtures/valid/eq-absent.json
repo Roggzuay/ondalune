@@ -1,0 +1,10 @@
+{
+  "format": "ondalune-preset",
+  "version": 1,
+  "id": "6f1d2c3a-0b4e-4c7a-9d58-1a2b3c4d5e03",
+  "name": "Keeps your EQ",
+  "sound": {
+    "speed": 0.9,
+    "reverb": { "preset": "HALL", "mix": 0.38, "roomSize": 0.76, "decay": 0.72, "damping": 0.4 }
+  }
+}

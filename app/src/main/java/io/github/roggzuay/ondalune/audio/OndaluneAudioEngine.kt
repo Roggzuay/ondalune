@@ -21,6 +21,12 @@ import android.media.audiofx.EnvironmentalReverb
 import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
 import android.os.Build
+import io.github.roggzuay.ondalune.audio.fx.EffectChain
+import io.github.roggzuay.ondalune.data.recipe.Moment
+import io.github.roggzuay.ondalune.data.recipe.RecipeSound
+import io.github.roggzuay.ondalune.data.recipe.RecipeEq
+import io.github.roggzuay.ondalune.data.recipe.toSnapshot
+import io.github.roggzuay.ondalune.data.model.SoundSnapshot
 import io.github.roggzuay.ondalune.data.model.CrossfeedLevel
 import io.github.roggzuay.ondalune.data.model.VinylMode
 import io.github.roggzuay.ondalune.data.model.EqualizerPreset
@@ -113,9 +119,25 @@ class OndaluneAudioEngine(
     @Volatile
     private var masterVolumeGain: Float = 1.0f
 
-    // The five-band equalizer the listener hears (see [OndaluneEqDsp]), and the bands it was last set to.
-    private val eqDsp = OndaluneEqDsp()
-    private var eqAppliedBands: List<Float>? = null
+    private val effectChain = EffectChain()
+
+    /**
+     * Loop: sits between the decoder and the effects, so looped audio still goes through every
+     * effect. Its ring is sized for the song's rate when a PCM pipeline starts ([enterPcmPath]).
+     */
+    private val momentPlayer = MomentPlayer(SourceRingBuffer(capacityFrames = 1))
+    /** The loop running now, if any. */
+    val loopState: StateFlow<LoopState?> = momentPlayer.state
+    /** Set by the audio thread: the mixer is crossfading into the next song. */
+    @Volatile private var pcmFading = false
+    @Volatile private var pcmSampleRate = 0
+    /** The song the scheduled loops belong to. */
+    @Volatile private var playingTrackId: String? = null
+    @Volatile private var recipeSound = RecipeSound()
+    @Volatile private var recipeTempo: Float? = null
+    @Volatile private var trackTempo: Float? = null
+    private val _effectsSupported = MutableStateFlow(true)
+    val effectsSupported: StateFlow<Boolean> = _effectsSupported.asStateFlow()
 
     private val audioManager: AudioManager? =
         runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
@@ -416,12 +438,18 @@ class OndaluneAudioEngine(
     ) {
         val server = streamServerFor(track, requestedServer)
         val request = playRequest.incrementAndGet()
+        // A loop ends on skip or track change, before the new song has even loaded. Scheduled
+        // loops belong to a song: a restart of the same one (lossless fell behind) keeps them.
+        if (track.id != playingTrackId) momentPlayer.schedule(emptyList())
+        playingTrackId = track.id
+        momentPlayer.cancel()
         scope.launch {
             _isBuffering.value = true
             _audioSessionError.value = null
             _durationMs.value = (track.durationSec * 1000L).coerceAtLeast(10_000L)
             _positionMs.value = 0L
             currentEqPreset = eqPreset
+            trackTempo = track.bpm.takeIf { it > 0 }?.toFloat()
             masterVolumeGain = 1.0f
 
             releasePlayerInternal()
@@ -431,7 +459,7 @@ class OndaluneAudioEngine(
             clearAudioLevels()
             // Vinyl mode starts a song the way a record starts: the needle lands first.
             vinyl.dropNeedle()
-            eqDsp.reset()
+            effectChain.reset()
             requestSystemAudioFocus()
 
             try {
@@ -631,6 +659,7 @@ class OndaluneAudioEngine(
      * write error) the same song carries on decoded from where it was.
      */
     private fun startDolbyPassthrough(audio: OpenedAudio, output: DolbyPassthrough.Output, track: SubsonicTrack, path: String, fromMs: Long) {
+        _effectsSupported.value = false
         isPcmPipelineActive.set(false)
         _reverbProcessingMode.value = ReverbProcessingMode.BYPASSED_DRY
         val request = playRequest.get()
@@ -709,11 +738,8 @@ class OndaluneAudioEngine(
      * the end of a song the next one is opened in the background so it can follow without a gap.
      */
     private fun startPcmPipeline(first: QueuedSource) {
-        isPcmPipelineActive.set(true)
-        isPcmPaused.set(false)
-        pendingSeekMs.set(-1L)
-        updateReverbProcessingModeForPcmPath()
-        val session = pipelineSession.get()
+        trackTempo = first.track.bpm.takeIf { it > 0 }?.toFloat()
+        val session = enterPcmPath(first.source.sampleRate)
 
         pcmStreamingJob = scope.launch(Dispatchers.IO) {
             val mixer = TransitionMixer(first)
@@ -766,13 +792,7 @@ class OndaluneAudioEngine(
                 var stalledMs = 0L
 
                 while (isActive && isPcmPipelineActive.get()) {
-                    val seekReqMs = pendingSeekMs.getAndSet(-1L)
-                    if (seekReqMs >= 0L) {
-                        mixer.current.source.seekTo(seekReqMs)
-                        audibleClock.seekApplied(sampleRate)
-                        mixer.cancelFade()
-                        reverbDspProcessor.clearDelayLines()
-                    }
+                    applyPendingSeek(mixer, sampleRate, session)
 
                     if (isPcmPaused.get()) {
                         delay(24L)
@@ -786,9 +806,9 @@ class OndaluneAudioEngine(
                     mixer.crossfadeFrames = crossfadeFramesBetween(mixer.current, mixer.next)
 
                     val renderStart = System.nanoTime()
-                    mixer.render(buffer, chunkFrames, result)
+                    val frames = renderPcmChunk(mixer, buffer, chunkFrames, result, sampleRate, session)
                     // Waiting on the network longer than the audio it gave is a gap you hear.
-                    val waitedMs = (System.nanoTime() - renderStart) / 1_000_000L - result.frames * 1000L / sampleRate
+                    val waitedMs = (System.nanoTime() - renderStart) / 1_000_000L - frames * 1000L / sampleRate
                     if (waitedMs > 100L) streamWaitedAtMs.value = SystemClock.elapsedRealtime()
                     mixer.current.rawStreamFrom?.let { from ->
                         // A song being saved ahead took the line and stops now, so that wait isn't the stream's.
@@ -803,23 +823,20 @@ class OndaluneAudioEngine(
                             return@launch
                         }
                     }
-                    if (result.frames > 0) {
-                        // Real-time stereo PCM DSP (EQ + Freeverb/Schroeder Reverb + Volume)
-                        processRealtimeStereoChunk(
-                            samples = buffer,
-                            frameCount = result.frames,
-                            eqPreset = currentEqPreset,
-                            sampleRate = sampleRate
-                        )
+                    if (frames > 0) {
                         // The backdrop that moves with the music reads the finished audio here,
                         // and only while something is on screen looking at it.
-                        if (levelsWanted) measureLevels(buffer, result.frames, sampleRate)
+                        if (levelsWanted) measureLevels(buffer, frames, sampleRate)
                         // Counts are in floats, two to a frame.
-                        val written = trackOut?.write(buffer, 0, result.frames * 2, AudioTrack.WRITE_BLOCKING) ?: 0
-                        if (written > 0) audibleClock.wrote(written / 2, mixer.current.positionMs(), sampleRate)
+                        val written = trackOut?.write(buffer, 0, frames * 2, AudioTrack.WRITE_BLOCKING) ?: 0
+                        if (written > 0) {
+                            val jump = if (session == pipelineSession.get()) momentPlayer.lastJumpOffset() else -1
+                            if (jump >= 0) audibleClock.jumped(jump)
+                            audibleClock.wrote(written / 2, outputPositionMs(mixer, sampleRate, session), sampleRate)
+                        }
                         // In local JVM unit tests where AudioTrack.write returns immediately without blocking:
                         if (written <= 0) {
-                            val frameDurationMs = ((result.frames * 1000L) / sampleRate.toLong()).coerceAtLeast(8L)
+                            val frameDurationMs = ((frames * 1000L) / sampleRate.toLong()).coerceAtLeast(8L)
                             val scaledDelay = (frameDurationMs / _playbackSpeed.value.coerceAtLeast(0.5f)).toLong()
                             delay(scaledDelay.coerceAtLeast(4L))
                         }
@@ -833,7 +850,7 @@ class OndaluneAudioEngine(
                         _isPlayingOfflineFile.value = findOfflineTrackFile(now.track.serverId, now.track.id) != null
                         withContext(Dispatchers.Main) { onTrackAdvanced?.invoke(now.track) }
                     }
-                    _positionMs.value = mixer.current.positionMs().coerceIn(0L, _durationMs.value)
+                    _positionMs.value = outputPositionMs(mixer, sampleRate, session).coerceIn(0L, _durationMs.value)
 
                     if (result.ended) {
                         _isPlaying.value = false
@@ -861,6 +878,122 @@ class OndaluneAudioEngine(
                 mixer.next?.source?.release()
             }
         }
+    }
+
+    /**
+     * Makes the PCM pipeline the active path at [sampleRate] and returns its session. Called by
+     * [startPcmPipeline] before its audio thread starts; tests call it to drive [renderPcmChunk].
+     */
+    internal fun enterPcmPath(sampleRate: Int): Int {
+        isPcmPipelineActive.set(true)
+        _effectsSupported.value = true
+        isPcmPaused.set(false)
+        pendingSeekMs.set(-1L)
+        pcmFading = false
+        pcmSampleRate = sampleRate
+        momentPlayer.prepareFor(sampleRate)
+        // Effect buffers (Echo's delay lines above all) are sized here, before the audio thread
+        // runs, so switching an effect on or stepping it never allocates on that thread.
+        effectChain.prepare(sampleRate)
+        updateReverbProcessingModeForPcmPath()
+        return pipelineSession.get()
+    }
+
+    /** Applies a seek asked for by [seekTo], if there is one. Audio thread. */
+    internal fun applyPendingSeek(mixer: TransitionMixer, sampleRate: Int, session: Int) {
+        val seekReqMs = pendingSeekMs.getAndSet(-1L)
+        if (seekReqMs < 0L) return
+        mixer.current.source.seekTo(seekReqMs)
+        audibleClock.seekApplied(sampleRate)
+        mixer.cancelFade()
+        reverbDspProcessor.clearDelayLines()
+        effectChain.reset()
+        trackTempo = mixer.current.track.bpm.takeIf { it > 0 }?.toFloat()
+        // A seek ends a loop and empties the ring: what it held is from elsewhere in the song.
+        if (session == pipelineSession.get()) momentPlayer.reset()
+    }
+
+    /**
+     * One chunk of the PCM pipeline up to the AudioTrack: the mixer's decoded audio, then the loop
+     * stage ([MomentPlayer]), then [processRealtimeStereoChunk]. Returns the frames in [buffer]
+     * ready to write; [result] says whether the mixer moved to the next song or ended. Audio thread.
+     *
+     * The loop stage works in song time: everything here is source frames at the song's rate,
+     * because speed and pitch are applied later, by the AudioTrack's PlaybackParams. It sits before
+     * the effects so they apply to looped audio as they do to the rest. While a loop replays the
+     * ring the mixer isn't pulled at all, so the song's audio is held, not dropped, and a crossfade
+     * can't start mid-loop. A pipeline that is being replaced (old [session]) skips the stage.
+     */
+    internal fun renderPcmChunk(
+        mixer: TransitionMixer,
+        buffer: FloatArray,
+        chunkFrames: Int,
+        result: TransitionMixer.Result,
+        sampleRate: Int,
+        session: Int
+    ): Int {
+        val loopStage = session == pipelineSession.get()
+        val frames: Int
+        if (loopStage) momentPlayer.setSongEnd(loopEndFrame(mixer))
+        if (loopStage && momentPlayer.holdsDecoder()) {
+            result.frames = 0
+            result.advanced = false
+            result.ended = false
+            frames = momentPlayer.render(buffer, chunkFrames)
+        } else {
+            val want = if (loopStage) momentPlayer.decoderFramesWanted(chunkFrames) else chunkFrames
+            mixer.render(buffer, want, result)
+            // Only the current pipeline says whether a crossfade is under way: an old one finishing
+            // its last chunk must not mark the new one as fading.
+            if (loopStage) pcmFading = mixer.isFading
+            frames = result.frames
+            if (loopStage) {
+                when {
+                    // The next song took over (gapless or after a crossfade): a track change.
+                    result.advanced -> {
+                        momentPlayer.trackChanged()
+                        playingTrackId = mixer.current.track.id
+                    }
+                    // A transition started: no loop across it, and its mixed audio is no one song's.
+                    // Reset, not cancel: with no output head the position follows the decoder through
+                    // the fade instead of standing where the fade began.
+                    mixer.isFading -> momentPlayer.reset()
+                    else -> {
+                        if (frames > 0) {
+                            momentPlayer.process(buffer, frames, mixer.current.source.positionFrames - frames, sampleRate)
+                        }
+                        // A song shorter than it said ends inside a stretch: loop up to where it stopped.
+                        if (result.ended && momentPlayer.songEnded()) result.ended = false
+                    }
+                }
+            }
+        }
+        if (frames > 0) {
+            trackTempo = mixer.current.track.bpm.takeIf { it > 0 }?.toFloat()
+            // Real-time stereo PCM DSP (EQ + Freeverb/Schroeder Reverb + Volume)
+            processRealtimeStereoChunk(
+                samples = buffer,
+                frameCount = frames,
+                eqPreset = currentEqPreset,
+                sampleRate = sampleRate
+            )
+        }
+        return frames
+    }
+
+    /** Where a loop must end at the latest: the song's end, or where the crossfade into the next one begins. */
+    private fun loopEndFrame(mixer: TransitionMixer): Long {
+        val end = mixer.current.durationFrames
+        return if (mixer.next != null && mixer.crossfadeFrames > 0) end - mixer.crossfadeFrames else end
+    }
+
+    /** The song position of the audio handed to the AudioTrack: the loop's when one plays, else the decoder's. */
+    internal fun outputPositionMs(mixer: TransitionMixer, sampleRate: Int, session: Int): Long {
+        if (session == pipelineSession.get()) {
+            val frame = momentPlayer.outputSongFrame()
+            if (frame >= 0L) return frame * 1000L / sampleRate
+        }
+        return mixer.current.positionMs()
     }
 
     /**
@@ -929,6 +1062,7 @@ class OndaluneAudioEngine(
         dataSourcePath: String,
         eqPreset: EqualizerPreset
     ) {
+        _effectsSupported.value = false
         isPcmPipelineActive.set(false)
         val player = MediaPlayer().apply {
             setAudioAttributes(
@@ -975,9 +1109,29 @@ class OndaluneAudioEngine(
     @Volatile
     private var customEqBandsDb: List<Float> = EqualizerPreset.FLAT_STUDIO.bandsDb
 
-    fun setEqualizerBandsDb(bandsDb: List<Float>) {
+    @Volatile private var eqBassDb: Float = 0f
+    @Volatile private var eqTrebleDb: Float = 0f
+
+    /** Base settings also reach Android's fallback path; only PCM runs the new stages. */
+    fun setRecipeSound(sound: RecipeSound, listenerEq: RecipeEq?, tempoBpm: Float? = null) {
+        val inherited = SoundSnapshot(eqBandsDb = listenerEq?.bandsDb ?: customEqBandsDb,
+            bassDb = listenerEq?.bassDb ?: eqBassDb, trebleDb = listenerEq?.trebleDb ?: eqTrebleDb)
+        val snapshot = sound.toSnapshot(inherited)
+        setEqualizerBandsDb(snapshot.eqBandsDb, snapshot.bassDb, snapshot.trebleDb)
+        setReverbState(snapshot.reverb)
+        setSpeedAndPitch(snapshot.speedPitch.speed, snapshot.speedPitch.effectivePitch)
+        recipeVinyl = sound.vinyl
+        vinyl.mode = recipeVinyl ?: listenerVinyl
+        recipeTempo = tempoBpm?.takeIf { it.isFinite() && it > 0f }
+        // EQ remains in the engine's existing fields so direct EQ/hardware controls stay authoritative.
+        recipeSound = sound.copy(eq = null)
+    }
+
+    fun setEqualizerBandsDb(bandsDb: List<Float>, bassDb: Float = 0f, trebleDb: Float = 0f) {
         if (bandsDb.size >= 5) {
             customEqBandsDb = bandsDb.map { it.coerceIn(-OndaluneEqDsp.MaxDb, OndaluneEqDsp.MaxDb) }
+            eqBassDb = bassDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
+            eqTrebleDb = trebleDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
             syncHardwareEqualizer()
         }
     }
@@ -998,10 +1152,13 @@ class OndaluneAudioEngine(
      * clears itself down on the first buffer it sees with the mode off. Reaching into its filter
      * state from this thread would be a write under the audio thread's feet for no gain.
      */
+    @Volatile private var listenerVinyl = VinylMode.OFF
+    @Volatile private var recipeVinyl: VinylMode? = null
     var vinylMode: VinylMode
-        get() = vinyl.mode
+        get() = listenerVinyl
         set(value) {
-            vinyl.mode = value
+            listenerVinyl = value
+            vinyl.mode = recipeVinyl ?: value
         }
 
     /** The needle lands. Called when a song starts, so vinyl mode starts the way a record does. */
@@ -1211,9 +1368,8 @@ class OndaluneAudioEngine(
 
     /**
      * Real-time in-place stereo float DSP used for every audio buffer before output. Applies:
-     * 1. Live 5-band stereo tonal shaping ([eqPreset] / [customEqBandsDb])
-     * 2. Live Schroeder/Freeverb stereo reverberation ([dsp])
-     * 3. Output gain, then a clamp to full scale (the only limit on the way out)
+     * Vinyl → filter → EQ → warmth → lo-fi → punch → movement → echo → reverb ([dsp])
+     * → width → 8D pan → crossfeed → output gain and clamp to full scale.
      * Filters and reverb follow [sampleRate], so a 96 kHz song sounds as a 44.1 kHz one does.
      */
     fun processRealtimeStereoChunk(
@@ -1232,16 +1388,13 @@ class OndaluneAudioEngine(
         // A record gets to the song before the EQ and the reverb do.
         vinyl.process(samples, safeFrames, sampleRate)
 
-        val bands = effectiveEqBands(eqPreset)
-        // Working out the curve is not free, so it is done when the bands change, not every buffer.
-        if (bands != eqAppliedBands) {
-            eqDsp.set(bands)
-            eqAppliedBands = bands
-        }
-        eqDsp.process(samples, safeFrames, sampleRate)
+        val listenerEq = RecipeEq(effectiveEqBands(eqPreset), eqBassDb, eqTrebleDb)
+        effectChain.apply(recipeSound, listenerEq, recipeTempo ?: trackTempo)
+        effectChain.processPre(samples, safeFrames, sampleRate)
 
         // Run through the custom stereo Freeverb/Schroeder DSP engine in real time
         dsp.processStereoInterleavedFloat(samples, safeFrames)
+        effectChain.processPost(samples, safeFrames, sampleRate)
 
         // Crossfeed sits last in the chain, over the finished stereo picture, where a pair of
         // speakers in a room would sit.
@@ -1343,6 +1496,8 @@ class OndaluneAudioEngine(
     }
 
     fun seekTo(targetMs: Long) {
+        // A seek ends a running loop at once; the audio thread empties the ring when it seeks.
+        momentPlayer.cancel()
         val clamped = targetMs.coerceIn(0L, _durationMs.value)
         _positionMs.value = clamped
         reverbDspProcessor.clearDelayLines()
@@ -1360,6 +1515,40 @@ class OndaluneAudioEngine(
         } catch (_: Exception) {
         }
     }
+
+    /**
+     * Whether Loop can run now: only on Ondalune's own PCM pipeline (not the MediaPlayer fallback,
+     * not a Dolby stream on the phone's engine, not while casting) and not mid-crossfade.
+     */
+    fun canLoop(): Boolean =
+        isPcmPipelineActive.get() && dolby == null && mediaPlayer == null && !pcmFading && pcmSampleRate > 0
+
+    /**
+     * Plays `[startSongMs, startSongMs + lengthMs)` of this song [repeats] times in all (the first
+     * play included), gaplessly, then carries on. Song time: speed and pitch don't change it.
+     * Returns false, doing nothing, when [canLoop] is false or there is no stretch to loop: repeats
+     * under 2, or a stretch shorter than [MomentPlayer.MinLoopMs] once cut at the song end. The
+     * minimum is there because the audible clock keeps one pending loop seam at a time, so each pass
+     * has to outlast what the AudioTrack still holds.
+     */
+    fun triggerLoop(startSongMs: Long, lengthMs: Long, repeats: Int): Boolean {
+        if (!canLoop()) return false
+        momentPlayer.trigger(startSongMs, lengthMs, repeats, pcmSampleRate)
+        return momentPlayer.state.value != null
+    }
+
+    /** New length and repeats for the running loop, from the same start. */
+    fun rearmLoop(lengthMs: Long, repeats: Int) = momentPlayer.rearm(lengthMs, repeats)
+
+    /** No further passes; the song carries on from where it is, with no jump. */
+    fun stopLoop() = momentPlayer.stop()
+
+    /**
+     * Loops for the song now playing, each starting when playback reaches its `atMs`. Only loops
+     * with `lengthMs` are used (resolve beats first). Call after [playTrack], or from
+     * [onTrackAdvanced]: a change of song drops the schedule.
+     */
+    fun scheduleLoops(loops: List<Moment.Loop>) = momentPlayer.schedule(loops)
 
     /**
      * The position leaving the speaker. [positionMs] is the decoder's read head, which runs ahead of
@@ -1446,8 +1635,8 @@ class OndaluneAudioEngine(
         runCatching {
             val eq = hardwareEqualizer ?: return
             val bands = effectiveEqBands(currentEqPreset)
-            eq.enabled = bands.any { it != 0f }
-            val curve = OndaluneEqDsp().apply { set(bands) }
+            eq.enabled = bands.any { it != 0f } || eqBassDb != 0f || eqTrebleDb != 0f
+            val curve = OndaluneEqDsp().apply { set(bands, eqBassDb, eqTrebleDb) }
             val range = eq.bandLevelRange
             val centres = IntArray(eq.numberOfBands.toInt()) { eq.getCenterFreq(it.toShort()) }
             val levels = hardwareBandLevelsMb(centres, range[0].toInt(), range[1].toInt(), curve)
@@ -1600,6 +1789,8 @@ class OndaluneAudioEngine(
 
     private fun releasePlayerInternal() {
         isPcmPipelineActive.set(false)
+        momentPlayer.cancel()
+        pcmFading = false
         isPcmPaused.set(false)
         pipelineSession.incrementAndGet()
         prepareJob?.cancel()

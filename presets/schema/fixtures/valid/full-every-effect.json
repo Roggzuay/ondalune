@@ -1,0 +1,41 @@
+{
+  "format": "ondalune-preset",
+  "version": 1,
+  "id": "6f1d2c3a-0b4e-4c7a-9d58-1a2b3c4d5e02",
+  "name": "Underwater 3AM",
+  "author": "rogg",
+  "description": "Slowed, muffled, wide. Opens up on the drop.",
+  "createdAt": "2026-12-07T21:00:00Z",
+  "madeOn": {
+    "title": "Night Swim",
+    "artist": "The Tidepools",
+    "album": "Low Light",
+    "durationMs": 214000,
+    "musicBrainzId": "8f3471b5-7e6a-48ad-87c8-0123456789ab",
+    "bpm": 92.0
+  },
+  "sound": {
+    "speed": 0.85,
+    "pitch": { "mode": "TIME_STRETCH_PRESERVE_PITCH", "ratio": 0.89 },
+    "eq": { "bandsDb": [3, 1, -2, 0, -4], "bassDb": 2, "trebleDb": -3 },
+    "vinyl": "CLASSIC",
+    "reverb": { "preset": "CUSTOM", "mix": 0.35, "roomSize": 0.7, "decay": 0.6, "damping": 0.4 },
+    "filter": { "mode": "LOW_PASS", "cutoffHz": 900, "resonance": 1.2 },
+    "echo": { "division": "EIGHTH", "feedback": 0.45, "mix": 0.3, "pingPong": true, "toneHz": 6000 },
+    "movement": { "kind": "CHORUS", "rateHz": 0.8, "depth": 0.4, "mix": 0.25, "feedback": 0.2 },
+    "pan8d": { "periodSec": 12, "depth": 0.6 },
+    "width": 1.4,
+    "warmth": 0.3,
+    "lofi": { "bits": 12, "rateReduction": 2, "mix": 0.2 },
+    "punch": 0.5
+  },
+  "moments": [
+    { "atMs": 72000, "action": "loop", "lengthBeats": 4, "repeats": 2 },
+    {
+      "atMs": 123000,
+      "action": "change",
+      "glideMs": 2000,
+      "set": { "filter": { "mode": "LOW_PASS", "cutoffHz": 20000, "resonance": 1.2 } }
+    }
+  ]
+}

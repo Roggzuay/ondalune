@@ -3405,10 +3405,18 @@ private fun CastSettingsCard(enabled: Boolean, onSetEnabled: (Boolean) -> Unit) 
  */
 @Composable
 fun SonicLabModalOverlay(
+    liveSound: io.github.roggzuay.ondalune.data.recipe.RecipeSound = io.github.roggzuay.ondalune.data.recipe.RecipeSound(),
+    tempoBpm: Float? = null,
+    effectsAvailable: Boolean = true,
+    onUpdateLiveSound: ((io.github.roggzuay.ondalune.data.recipe.RecipeSound) -> io.github.roggzuay.ondalune.data.recipe.RecipeSound) -> Unit = {},
     moodMixes: List<LibraryMix>,
     songAnalysisOn: Boolean,
     activePreset: EqualizerPreset,
     customBandsDb: List<Float>,
+    bassDb: Float = 0f,
+    trebleDb: Float = 0f,
+    onUpdateBass: (Float) -> Unit = {},
+    onUpdateTreble: (Float) -> Unit = {},
     /** Curves you shaped and named yourself. */
     savedEqCurves: List<io.github.roggzuay.ondalune.ui.viewmodel.EqCurve> = emptyList(),
     onSaveEqCurve: (String) -> Unit = {},
@@ -3426,7 +3434,8 @@ fun SonicLabModalOverlay(
     onUpdateBand: (Int, Float) -> Unit,
     onPlayMix: (LibraryMix) -> Unit,
     onEnableSongAnalysis: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    startAtEffects: Boolean = false
 ) {
     BackHandler(onBack = onClose)
     val bandLabels = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
@@ -3477,6 +3486,7 @@ fun SonicLabModalOverlay(
         }
 
         LazyColumn(
+            state = rememberLazyListState(initialFirstVisibleItemIndex = if (startAtEffects) 3 else 0),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -3591,6 +3601,8 @@ fun SonicLabModalOverlay(
 
                             EqResponseCurveCanvas(
                                 bandsDb = customBandsDb,
+                                bassDb = bassDb,
+                                trebleDb = trebleDb,
                                 primaryColor = MaterialTheme.colorScheme.primary,
                                 accentColor = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier
@@ -3615,7 +3627,9 @@ fun SonicLabModalOverlay(
                                         value = dbValue,
                                         onValueChange = { onUpdateBand(idx, it) },
                                         valueRange = -12f..12f,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).semantics {
+                                            contentDescription = "${bandLabels[idx]} gain"
+                                        }
                                     )
                                     Text(
                                         text = "%+.1f dB".format(dbValue),
@@ -3623,6 +3637,21 @@ fun SonicLabModalOverlay(
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.width(58.dp)
                                     )
+                                }
+                            }
+                            listOf(Triple("Bass", bassDb, onUpdateBass), Triple("Treble", trebleDb, onUpdateTreble)).forEach { (label, value, update) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(56.dp))
+                                    Slider(value = value, onValueChange = update, valueRange = -12f..12f,
+                                        modifier = Modifier.weight(1f).testTag("eq_${label.lowercase()}_slider").semantics {
+                                            contentDescription = "$label gain"
+                                        })
+                                    Text("%+.1f dB".format(value), style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(58.dp))
                                 }
                             }
                         }
@@ -3638,6 +3667,18 @@ fun SonicLabModalOverlay(
                         onApplyCurve = onApplyEqCurve,
                         onDeleteCurve = onDeleteEqCurve
                     )
+                }
+
+                item {
+                    if (effectsAvailable) {
+                        io.github.roggzuay.ondalune.ui.screens.sound.EffectsPanel(liveSound, tempoBpm, onUpdateLiveSound)
+                    } else {
+                        Text(
+                            "These effects need Ondalune’s sound engine. Casting, Dolby passthrough and the compatibility player use their own audio processing.",
+                            modifier = Modifier.testTag("effects_unavailable_note"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 item {
@@ -3796,6 +3837,8 @@ private fun ServerTypePicker(selected: SourceType, onSelect: (SourceType) -> Uni
 @Composable
 private fun EqResponseCurveCanvas(
     bandsDb: List<Float>,
+    bassDb: Float = 0f,
+    trebleDb: Float = 0f,
     primaryColor: Color,
     accentColor: Color,
     modifier: Modifier = Modifier
@@ -3806,6 +3849,8 @@ private fun EqResponseCurveCanvas(
     val b3 by animateFloatAsState(bandsDb.getOrElse(3) { 0f }, spring(stiffness = Spring.StiffnessLow), label = "eq3")
     val b4 by animateFloatAsState(bandsDb.getOrElse(4) { 0f }, spring(stiffness = Spring.StiffnessLow), label = "eq4")
     val animatedBands = listOf(b0, b1, b2, b3, b4)
+    val bass by animateFloatAsState(bassDb, spring(stiffness = Spring.StiffnessLow), label = "eqBass")
+    val treble by animateFloatAsState(trebleDb, spring(stiffness = Spring.StiffnessLow), label = "eqTreble")
     val eq = remember { OndaluneEqDsp() }
 
     Canvas(
@@ -3827,7 +3872,7 @@ private fun EqResponseCurveCanvas(
 
         // The curve the engine really applies: every band is its own bell, sitting where its
         // slider says, with the turn-down that keeps a boost from clipping already in it.
-        eq.set(animatedBands)
+        eq.set(animatedBands, bass, treble)
         val lowHz = 20f
         val highHz = 20_000f
         val octaves = ln(highHz / lowHz)

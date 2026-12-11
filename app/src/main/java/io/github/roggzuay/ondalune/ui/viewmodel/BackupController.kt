@@ -4,10 +4,13 @@ import android.content.SharedPreferences
 import io.github.roggzuay.ondalune.data.backup.BackupData
 import io.github.roggzuay.ondalune.data.backup.OndaluneBackup
 import io.github.roggzuay.ondalune.data.backup.PortableEdit
+import io.github.roggzuay.ondalune.data.backup.PortableLoop
 import io.github.roggzuay.ondalune.data.backup.PortableProfile
 import io.github.roggzuay.ondalune.data.local.OndaluneDao
 import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
+import io.github.roggzuay.ondalune.data.model.rememberLoopWithinCap
 import io.github.roggzuay.ondalune.data.model.isLocalSource
+import io.github.roggzuay.ondalune.data.recipe.SavedPresetDao
 
 /**
  * Builds a backup of how Ondalune is set up, and puts one back.
@@ -20,6 +23,7 @@ class BackupController(
     private val prefs: SharedPreferences,
     private val dao: OndaluneDao,
     private val appVersion: String,
+    private val presets: SavedPresetDao,
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
     /**
@@ -58,6 +62,10 @@ class BackupController(
             settings = OndaluneBackup.settingsFrom(prefs.all),
             soundProfiles = profiles,
             trackEdits = edits,
+            presets = presets.getAllOnce(),
+            rememberedLoops = dao.allRememberedLoops().mapNotNull { loop ->
+                keys[loop.serverId]?.let { PortableLoop.of(loop, it) }
+            },
             serverKeys = keys.values.distinct()
         )
     }
@@ -72,6 +80,8 @@ class BackupController(
      */
     suspend fun apply(data: BackupData): RestoreResult {
         val editor = prefs.edit()
+        if ("dsp_recipe" !in data.settings) editor.remove("dsp_recipe")
+        if ("sound_live" !in data.settings) editor.remove("sound_live")
         data.settings.forEach { (key, value) ->
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)
@@ -116,14 +126,33 @@ class BackupController(
             }
         }
 
+        data.presets.forEach { presets.upsert(it) }
+
+        // A loop goes back only to its own server, as profiles do. A song that already holds its
+        // limit keeps what it has.
+        var loops = 0
+        var skippedLoops = 0
+        data.rememberedLoops.forEach { portable ->
+            val server = byKey[portable.serverKey]
+            if (server == null) {
+                skippedLoops++
+            } else if (rememberLoopWithinCap(dao, portable.toLoop(server.id))) {
+                loops++
+            }
+        }
+
         return RestoreResult(
             settings = data.settings.size,
             soundProfiles = profiles,
             trackEdits = edits,
-            skipped = skippedProfiles + skippedEdits,
-            missingServers = (data.soundProfiles.map { it.serverKey } + data.trackEdits.map { it.serverKey })
+            skipped = skippedProfiles + skippedEdits + skippedLoops,
+            presets = data.presets.size,
+            rememberedLoops = loops,
+            missingServers = (data.soundProfiles.map { it.serverKey } + data.trackEdits.map { it.serverKey } +
+                data.rememberedLoops.map { it.serverKey })
                 .distinct()
-                .filterNot { it in byKey }
+                .filterNot { it in byKey },
+            unreadable = data.unreadable
         )
     }
 
@@ -168,17 +197,24 @@ data class RestoreResult(
     val soundProfiles: Int,
     val trackEdits: Int,
     val skipped: Int,
-    val missingServers: List<String>
+    val missingServers: List<String>,
+    val presets: Int = 0,
+    val rememberedLoops: Int = 0,
+    /** Saved sounds and presets in the file that could not be read, so were left out. */
+    val unreadable: Int = 0
 ) {
     fun message(): String {
         val parts = mutableListOf<String>()
         if (settings > 0) parts += "$settings settings"
         if (soundProfiles > 0) parts += countOf(soundProfiles, "saved sound")
+        if (presets > 0) parts += countOf(presets, "preset")
         if (trackEdits > 0) parts += countOf(trackEdits, "corrected song")
+        if (rememberedLoops > 0) parts += countOf(rememberedLoops, "remembered loop")
         val put = if (parts.isEmpty()) "Nothing to put back" else "Put back ${parts.joinToString(", ")}"
-        if (skipped == 0) return put
+        val unread = if (unreadable == 0) "" else ". ${countOf(unreadable, "saved sound")} skipped: couldn't be read"
+        if (skipped == 0) return if (unread.isEmpty()) put else "$put$unread."
         val servers = if (missingServers.size == 1) "a server" else "${missingServers.size} servers"
-        return "$put. Left $skipped for $servers you haven't added here."
+        return "$put$unread. Left $skipped for $servers you haven't added here."
     }
 
     private fun countOf(n: Int, noun: String) = if (n == 1) "1 $noun" else "$n ${noun}s"

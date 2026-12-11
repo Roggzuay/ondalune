@@ -1,0 +1,1 @@
+sound.speed is null. A recipe leaves a field out to mean neutral; it never writes null.

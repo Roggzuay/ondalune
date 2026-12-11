@@ -88,7 +88,64 @@ class SoundProfileControllerTest {
     fun close() = db.close()
 
     private fun controller(keepHistory: Boolean = true) =
-        SoundProfileController(db.dao(), sound, scope, { keepHistory }) { 10L }
+        SoundProfileController(db.dao(), sound, scope, { keepHistory }, presets = db.savedPresetDao()) { 10L }
+
+    private suspend fun saveMatchingPreset() {
+        val recipe = io.github.roggzuay.ondalune.data.recipe.SoundRecipe(
+            id = "matching", madeOn = io.github.roggzuay.ondalune.data.recipe.MadeOn(
+                track.title, track.artist, durationMs = track.durationSec * 1000L
+            ), sound = io.github.roggzuay.ondalune.data.recipe.RecipeSound(speed = .85f)
+        )
+        db.savedPresetDao().upsert(io.github.roggzuay.ondalune.data.recipe.SavedPreset(
+            recipe.id, io.github.roggzuay.ondalune.data.recipe.RecipeCodec.encode(recipe), "MINE", updatedAt = 1
+        ))
+    }
+
+    @Test fun matchingPresetIsOfferedNotApplied() = runTest(scope.testScheduler) {
+        saveMatchingPreset()
+        val c = controller()
+        val before = sound.currentSnapshot()
+        c.onTrackStarted(track, autoApply = true)
+        assertEquals(before, sound.currentSnapshot())
+        assertEquals(false, c.offer.value!!.applied)
+        assertEquals(.85f, c.offer.value!!.snapshot.speedPitch.speed)
+    }
+
+    @Test fun trackProfileBeatsMatchingPreset() = runTest(scope.testScheduler) {
+        saveMatchingPreset()
+        db.dao().upsertSoundProfile(soundProfileOf(1, SoundProfileScope.TRACK, track.id, slowed, 1))
+        val c = controller()
+        c.onTrackStarted(track, autoApply = true)
+        assertEquals(slowed, sound.currentSnapshot())
+        assertEquals(true, c.offer.value!!.applied)
+    }
+
+    @Test fun profileWithAbsentEqPreservesListenerCorrection() = runTest(scope.testScheduler) {
+        db.dao().upsertSoundProfile(soundProfileOf(1, SoundProfileScope.TRACK, track.id, slowed, 1))
+        sound.updateCustomEqBand(0, 4f)
+        val c = controller()
+        c.onTrackStarted(track, autoApply = true)
+        assertEquals(4f, sound.currentSnapshot().eqBandsDb[0])
+        assertEquals(.8f, sound.currentSnapshot().speedPitch.speed)
+    }
+
+    @Test fun explicitlyPlayingARecipeKeepsAbsentEq() {
+        sound.updateCustomEqBand(0, 4f)
+        val c = controller()
+        c.playWith(track.id, io.github.roggzuay.ondalune.data.recipe.SoundRecipe("saved",
+            sound = io.github.roggzuay.ondalune.data.recipe.RecipeSound(speed = .85f)))
+        c.onTrackStarted(track, autoApply = false)
+        assertEquals(4f, sound.currentSnapshot().eqBandsDb[0])
+        assertEquals(.85f, sound.currentSnapshot().speedPitch.speed)
+    }
+
+    @Test fun changingOnlyAShelfIsRememberedInHistory() = runTest(scope.testScheduler) {
+        val c = controller()
+        c.onTrackStarted(track, autoApply = false)
+        sound.updateBassDb(5f)
+        settle()
+        assertEquals(5f, db.dao().observePlayHistory(10).first().single().snapshot.bassDb)
+    }
 
     /** Wired as the ViewModel wires it: a hand on any sound control calls off a running slide. */
     private fun wiredController(keepHistory: Boolean = true) =
@@ -777,11 +834,11 @@ class SoundProfileControllerTest {
         // there is no card.
         profiles.save(track, SoundProfileScope.TRACK, sound.pendingSave.value ?: sound.currentSnapshot())
 
-        val row = db.dao().findSoundProfile(1L, SoundProfileScope.TRACK.name, "s1")!!.sound
-        assertEquals(0.80f, row.speed, 0.001f)
-        assertTrue("the reverb was dropped from the saved sound", row.reverbEnabled)
-        assertEquals(ReverbPreset.AMBIENT.name, row.reverbPreset)
-        assertTrue("a saved reverb with no wet signal is a reverb that does nothing", row.wetDryMix > 0f)
+        val row = db.dao().findSoundProfile(1L, SoundProfileScope.TRACK.name, "s1")!!.snapshot
+        assertEquals(0.80f, row.speedPitch.speed, 0.001f)
+        assertTrue("the reverb was dropped from the saved sound", row.reverb.enabled)
+        assertEquals(ReverbPreset.AMBIENT, row.reverb.preset)
+        assertTrue("a saved reverb with no wet signal is a reverb that does nothing", row.reverb.wetDryMix > 0f)
     }
 
     /** Reverb on its own is a sound worth keeping, so it has to offer itself to be saved. */
@@ -825,8 +882,8 @@ class SoundProfileControllerTest {
 
         val rows = db.dao().observePlayHistory(10).first()
         assertEquals(1, rows.size)
-        assertTrue("the play was remembered without the reverb it was played with", rows.single().sound.reverbEnabled)
-        assertEquals(ReverbPreset.AMBIENT.name, rows.single().sound.reverbPreset)
+        assertTrue("the play was remembered without the reverb it was played with", rows.single().snapshot.reverb.enabled)
+        assertEquals(ReverbPreset.AMBIENT, rows.single().snapshot.reverb.preset)
     }
 
     /** The same hand rule the speed slider gets: picking a preset mid-slide stops the slide. */

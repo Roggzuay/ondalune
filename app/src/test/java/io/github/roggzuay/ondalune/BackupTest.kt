@@ -7,10 +7,12 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.roggzuay.ondalune.data.backup.BackupData
 import io.github.roggzuay.ondalune.data.backup.OndaluneBackup
 import io.github.roggzuay.ondalune.data.backup.PortableEdit
+import io.github.roggzuay.ondalune.data.backup.PortableLoop
 import io.github.roggzuay.ondalune.data.backup.PortableProfile
 import io.github.roggzuay.ondalune.data.local.OndaluneDatabase
 import io.github.roggzuay.ondalune.data.model.PitchCorrectionMode
 import io.github.roggzuay.ondalune.data.model.ReverbPreset
+import io.github.roggzuay.ondalune.data.model.RememberedLoop
 import io.github.roggzuay.ondalune.data.model.ReverbState
 import io.github.roggzuay.ondalune.data.model.SoundProfileScope
 import io.github.roggzuay.ondalune.data.model.SoundSnapshot
@@ -39,6 +41,91 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class BackupTest {
+    @Test
+    fun v2RoundTripKeepsPresetsAndRecipes() = runBlocking {
+        val full = io.github.roggzuay.ondalune.data.recipe.RecipeCodec.decode(
+            java.io.File("../presets/schema/fixtures/valid/full-every-effect.json").readText()
+        ) as io.github.roggzuay.ondalune.data.recipe.RecipeResult.Ok
+        val json = io.github.roggzuay.ondalune.data.recipe.RecipeCodec.encode(full.recipe)
+        val preset = io.github.roggzuay.ondalune.data.recipe.SavedPreset(full.recipe.id, json, "FILE", updatedAt = 123)
+        db.savedPresetDao().upsert(preset)
+        val text = controller().let { it.encode(it.build()) }
+        val root = org.json.JSONObject(text)
+        assertEquals(2, root.getInt("version"))
+        val data = controller().decode(text)!!
+        assertEquals(listOf(preset), data.presets)
+        db.savedPresetDao().delete(preset.id)
+        controller().apply(data)
+        assertEquals(listOf(preset), db.savedPresetDao().getAllOnce())
+    }
+
+    @Test
+    fun v1FileStillRestoresAsARecipe() {
+        val text = """{"format":"ondalune-backup","version":1,"soundProfiles":[{"server":"old","scope":"TRACK","scopeId":"song","speed":0.85,"eqBands":"0,0,0,0,0"}]}"""
+        val profile = controller().decode(text)!!.soundProfiles.single().toProfile(7)
+        assertEquals(.85f, profile.snapshot.speedPitch.speed)
+        assertNull(profile.sound.sound.eq)
+    }
+
+    @Test fun liveRecipeIsIncludedInBackups() {
+        assertTrue(OndaluneBackup.keeps("sound_live"))
+    }
+
+    @Test fun restoringLegacySettingsDoesNotLeaveANewerLiveRecipeInForce() = runBlocking {
+        prefs.edit().putString("dsp_recipe", "stale recipe").putString("sound_live", "stale live recipe").commit()
+        controller().apply(BackupData(1, "old", settings = mapOf("dsp_speed" to .85f)))
+        assertFalse(prefs.contains("dsp_recipe"))
+        assertFalse(prefs.contains("sound_live"))
+        assertEquals(.85f, prefs.getFloat("dsp_speed", 1f))
+    }
+
+    @Test
+    fun v3IsRefused() {
+        assertNull(controller().decode("""{"format":"ondalune-backup","version":3}"""))
+    }
+
+    @Test
+    fun v2ProfileStoresARecipeObjectAndSkipsOnlyTheInvalidRecipes() = runBlocking {
+        val id = addServer("Home", "https://music.example", "me")
+        db.dao().upsertSoundProfile(soundProfileOf(id, SoundProfileScope.TRACK, "song", slowed, 1))
+        db.dao().upsertSoundProfile(soundProfileOf(id, SoundProfileScope.TRACK, "fine", slowed, 2))
+        db.dao().insertRememberedLoop(RememberedLoop(id, "song", 1_000, 1_000, 4))
+        val preset = io.github.roggzuay.ondalune.data.recipe.SavedPreset("p1",
+            io.github.roggzuay.ondalune.data.recipe.RecipeCodec.encode(io.github.roggzuay.ondalune.data.recipe.SoundRecipe("p1")), "MINE", updatedAt = 3)
+        db.savedPresetDao().upsert(preset)
+        prefs.edit().putString("cfg_crossfeed", "WIDE").commit()
+        val text = controller().let { it.encode(it.build()) }
+        val root = org.json.JSONObject(text)
+        val profiles = root.getJSONArray("soundProfiles")
+        val bad = (0 until profiles.length()).map { profiles.getJSONObject(it) }.first { it.getString("scopeId") == "song" }
+        assertEquals("ondalune-preset", bad.getJSONObject("recipe").getString("format"))
+        bad.getJSONObject("recipe").getJSONObject("sound").put("speed", 99)
+        root.getJSONArray("presets").put(org.json.JSONObject().put("id", "p2").put("source", "MINE")
+            .put("recipe", org.json.JSONObject().put("format", "ondalune-preset").put("version", 99)))
+        // One bad saved sound and one bad preset no longer sink the settings, sounds and loops beside them.
+        val data = controller().decode(root.toString())!!
+        assertEquals(listOf("fine"), data.soundProfiles.map { it.scopeId })
+        assertEquals(listOf(preset), data.presets)
+        assertEquals(2, data.unreadable)
+        assertEquals(1, data.rememberedLoops.size)
+        assertEquals("WIDE", data.settings["cfg_crossfeed"])
+        assertTrue(data.summary(), data.summary().contains("2 saved sounds skipped"))
+        val result = controller().apply(data)
+        assertTrue(result.message(), result.message().contains("2 saved sounds skipped"))
+    }
+
+    @Test
+    fun aV1FileWithOneUnreadableRowStillRestoresTheRest() {
+        val text = """{"format":"ondalune-backup","version":1,"settings":{"cfg_crossfeed":"WIDE"},"soundProfiles":[
+            {"server":"old","scope":"TRACK","scopeId":"song","speed":0.85,"eqBands":"0,0,0,0,0"},
+            {"server":"old","scope":"TRACK","scopeId":""},
+            {"server":"old","scope":"TRACK","scopeId":"nan","eqBands":"NaN,0,0,0,0"}]}"""
+        val data = controller().decode(text)!!
+        assertEquals("WIDE", data.settings["cfg_crossfeed"])
+        // The NaN band no longer reaches the encoder: that row reads, with the band at its default.
+        assertEquals(listOf("song", "nan"), data.soundProfiles.map { it.scopeId })
+        assertEquals(1, data.unreadable)
+    }
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var db: OndaluneDatabase
     private lateinit var prefs: android.content.SharedPreferences
@@ -59,7 +146,7 @@ class BackupTest {
     fun close() = db.close()
 
     private fun controller(now: Long = 1_000L) =
-        BackupController(prefs, db.dao(), appVersion = "2.1.0", now = { now })
+        BackupController(prefs, db.dao(), appVersion = "2.1.0", presets = db.savedPresetDao(), now = { now })
 
     private suspend fun addServer(name: String, url: String, user: String): Long =
         db.dao().insertServer(
@@ -303,8 +390,104 @@ class BackupTest {
         val one = BackupData(
             createdAt = 1L,
             appVersion = "x",
-            soundProfiles = listOf(PortableProfile("k", "TRACK", "s1", io.github.roggzuay.ondalune.data.model.StoredSound(), null, 1L))
+            soundProfiles = listOf(PortableProfile("k", "TRACK", "s1", io.github.roggzuay.ondalune.data.recipe.RecipeCodec.encode(io.github.roggzuay.ondalune.data.recipe.SoundRecipe("test")), null, 1L))
         )
         assertTrue(one.summary(), one.summary().contains("1 saved sound"))
+    }
+
+    @Test
+    fun backupRoundTripKeepsRememberedLoops() = runBlocking {
+        val dao = db.dao()
+        val home = addServer("Home", "https://music.example", "me")
+        val other = addServer("Other", "https://other.example", "me")
+        val kept = listOf(
+            RememberedLoop(home, "s1", 2_000, 1_500, 4),
+            RememberedLoop(home, "s1", 9_000, 2_000, 16),
+            RememberedLoop(home, "s2", 500, 1_000, 2),
+            // The same song id on another server is another song, and stays on that server.
+            RememberedLoop(other, "s1", 2_000, 1_000, 8)
+        )
+        kept.forEach { dao.insertRememberedLoop(it) }
+        val text = controller().let { it.encode(it.build()) }
+        val written = org.json.JSONObject(text).getJSONArray("rememberedLoops")
+        assertEquals(4, written.length())
+        // Each loop names its server the way profiles do: by the one-way key, never the address.
+        val keys = org.json.JSONObject(text).getJSONArray("servers").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+        (0 until written.length()).forEach { assertTrue(written.getJSONObject(it).getString("server") in keys) }
+        assertFalse(text.contains("music.example"))
+        val data = controller().decode(text)!!
+        assertEquals(4, data.rememberedLoops.size)
+        assertTrue(data.summary(), data.summary().contains("4 remembered loops"))
+        dao.allRememberedLoops().forEach { dao.deleteRememberedLoop(it.serverId, it.trackId, it.atMs) }
+        val result = controller().apply(data)
+        assertEquals(kept.toSet(), dao.allRememberedLoops().toSet())
+        assertTrue(result.message(), result.message().contains("4 remembered loops"))
+    }
+
+    @Test
+    fun aRememberedLoopLandsOnItsOwnServerWhateverRowNumberItHasHere() = runBlocking {
+        // Written on a phone where Home was row 1; here Home is row 2 and row 1 is another server.
+        val other = addServer("Other", "https://other.example", "me")
+        val home = addServer("Home", "https://music.example", "me")
+        val data = BackupData(
+            createdAt = 1L, appVersion = "2.3.0",
+            rememberedLoops = listOf(
+                PortableLoop.of(RememberedLoop(1L, "s1", 2_000, 1_000, 4), "https://music.example|me"),
+                PortableLoop.of(RememberedLoop(1L, "s1", 4_000, 1_000, 4), "https://gone.example|me")
+            )
+        )
+        val result = controller().apply(data)
+        assertEquals(listOf(RememberedLoop(home, "s1", 2_000, 1_000, 4)), db.dao().allRememberedLoops())
+        assertTrue(db.dao().rememberedLoops(other, "s1").isEmpty())
+        // A loop for a server that is not on this phone is left, and said so, like a profile.
+        assertEquals(1, result.rememberedLoops)
+        assertEquals(1, result.skipped)
+        assertEquals(listOf("https://gone.example|me"), result.missingServers)
+    }
+
+    @Test
+    fun olderBackupWithoutLoopsStillRestores() = runBlocking {
+        val id = addServer("Home", "https://music.example", "me")
+        db.dao().upsertSoundProfile(soundProfileOf(id, SoundProfileScope.TRACK, "song", slowed, 1))
+        db.dao().insertRememberedLoop(RememberedLoop(id, "keep", 1_000, 1_000, 4))
+        val root = org.json.JSONObject(controller().let { it.encode(it.build()) })
+        root.remove("rememberedLoops")
+        val data = controller().decode(root.toString())!!
+        assertTrue(data.rememberedLoops.isEmpty())
+        db.dao().deleteSoundProfile(id, SoundProfileScope.TRACK.name, "song")
+        val result = controller().apply(data)
+        assertEquals(1, result.soundProfiles)
+        // A restore adds to what is here; it never wipes the loops already on the phone.
+        assertEquals(1, db.dao().countRememberedLoops(id, "keep"))
+        // Version 1 files never knew about loops either.
+        assertTrue(controller().decode("""{"format":"ondalune-backup","version":1}""")!!.rememberedLoops.isEmpty())
+    }
+
+    @Test
+    fun restoreSkipsMalformedLoopsAndKeepsTheCap() = runBlocking {
+        val id = addServer("Home", "https://music.example", "me")
+        val root = org.json.JSONObject(controller().let { it.encode(it.build()) })
+        val server = root.getJSONArray("servers").getString(0)
+        val arr = org.json.JSONArray()
+        fun add(track: String?, at: Long, length: Long, repeats: Int, key: String = server) = arr.put(org.json.JSONObject().apply {
+            put("server", key)
+            if (track != null) put("trackId", track)
+            put("atMs", at); put("lengthMs", length); put("repeats", repeats)
+        })
+        add("ok", 1_000, 1_000, 4)
+        add(null, 1_000, 1_000, 4)
+        add("bad-length", 1_000, 0, 4)
+        add("bad-repeats", 1_000, 1_000, 0)
+        add("bad-at", -1, 1_000, 4)
+        for (i in 0 until 70) add("many", i * 1_000L, 1_000, 4)
+        // The cap is per server and song: the same id under another server is counted apart.
+        for (i in 0 until 3) add("many", i * 1_000L, 1_000, 4, key = "another-server")
+        root.put("rememberedLoops", arr)
+        val data = controller().decode(root.toString())!!
+        assertEquals(setOf("ok", "many"), data.rememberedLoops.map { it.trackId }.toSet())
+        assertEquals(1 + RememberedLoop.MaxPerTrack + 3, data.rememberedLoops.size)
+        controller().apply(data)
+        assertEquals(1, db.dao().countRememberedLoops(id, "ok"))
+        assertEquals(RememberedLoop.MaxPerTrack, db.dao().countRememberedLoops(id, "many"))
     }
 }

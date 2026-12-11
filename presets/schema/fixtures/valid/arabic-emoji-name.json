@@ -1,0 +1,10 @@
+{
+  "format": "ondalune-preset",
+  "version": 1,
+  "id": "6f1d2c3a-0b4e-4c7a-9d58-1a2b3c4d5e04",
+  "name": "ليلة هادئة 🌙 夜の海 🌊",
+  "author": "ひかり",
+  "description": "بطيء وهادئ 🎧 とても静か 😴 Slow and quiet.",
+  "madeOn": { "title": "موج البحر", "artist": "宇多田ヒカル", "durationMs": 201000 },
+  "sound": { "speed": 0.9, "width": 1.2 }
+}

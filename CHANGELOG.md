@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.0 (2026-12-10)
+
+### New
+- Hold play/pause in the full player for Punch, Lo-fi, Echo, Filter and Loop. Adjust each over the artwork; choose an active shortcut to reset it.
+- Reset all flattens the EQ and switches off the effects, crossfeed, vinyl and running loop while keeping speed, pitch, reverb and saved curves.
+- Repeat a stretch of the current song gaplessly, with beat or second lengths and 2–16 plays. Remember a loop to hear it again on future plays; remembered loops are included in backups and track sound profiles.
+- Bass and Treble controls in the sound lab, saved with your sound profiles.
+- Filter, Echo, Movement, 8D pan, Width, Warmth, Lo-fi and Punch controls in the sound lab. Each effect can be reset separately and is saved with your sound profiles and backups.
+- Echo can follow the playing song's tempo when BPM is available.
+
+### Changed
+- Saved sounds and play history use the remix recipe format. Older profiles and backup files still load; a saved flat EQ keeps your current headphone EQ.
+- Backups carry locally saved remix presets. A matching preset is offered when its song starts and waits for your tap.
+
 ## 2.2.4 (2026-12-07)
 
 ### Fixed

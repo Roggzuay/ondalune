@@ -1,0 +1,1 @@
+eq.bandsDb[2] is 13; each band is within plus or minus 12 dB.

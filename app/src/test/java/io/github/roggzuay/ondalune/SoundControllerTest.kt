@@ -26,11 +26,77 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SoundControllerTest {
+    @Test fun reloadingRestoredPrefsAppliesTheRestoredSound() {
+        prefs.edit().clear().commit()
+        val sound = controller()
+        sound.setPlaybackSpeed(1.2f)
+        val restored = SoundSnapshot(speedPitch = SpeedPitchState(speed = .85f), bassDb = 4f)
+        val recipe = io.github.roggzuay.ondalune.data.recipe.SoundRecipe("live",
+            sound = io.github.roggzuay.ondalune.data.recipe.RecipeSound(speed = .85f,
+                eq = io.github.roggzuay.ondalune.data.recipe.RecipeEq(List(5) { 0f }, 4f)))
+        prefs.edit().remove("sound_live")
+            .putString("dsp_recipe", io.github.roggzuay.ondalune.data.recipe.RecipeCodec.encode(recipe)).commit()
+        sound.reload()
+        assertEquals(restored, sound.currentSnapshot())
+        assertNull(sound.pendingSave.value)
+    }
+    @Test fun shelvesClampPersistAndReachTheEngine() {
+        prefs.edit().clear().commit()
+        val sound = controller()
+        sound.updateBassDb(40f)
+        sound.updateTrebleDb(-40f)
+        assertEquals(12f, sound.currentSnapshot().bassDb)
+        assertEquals(-12f, sound.currentSnapshot().trebleDb)
+        val next = controller()
+        assertEquals(sound.currentSnapshot(), next.currentSnapshot())
+        assertEquals(12f, prefs.getFloat("eq_bass", 0f))
+        assertEquals(-12f, prefs.getFloat("eq_treble", 0f))
+        assertNotNull(io.github.roggzuay.ondalune.data.recipe.RecipeCodec.decode(prefs.getString("dsp_recipe", "")!!)
+            as? io.github.roggzuay.ondalune.data.recipe.RecipeResult.Ok)
+        sound.updateBassDb(0f)
+        sound.updateTrebleDb(0f)
+        assertTrue(sound.currentSnapshot().isNeutral)
+    }
+
+    @Test fun shelvesAreIncludedInSnapshotsAndPreviewDoesNotPersist() {
+        prefs.edit().clear().commit()
+        val sound = controller()
+        val saved = SoundSnapshot(bassDb = 3f, trebleDb = -5f)
+        sound.applySnapshot(saved)
+        sound.previewBlend(saved.copy(bassDb = 9f))
+        assertEquals(9f, sound.currentSnapshot().bassDb)
+        assertEquals(saved, controller().currentSnapshot())
+        sound.applySnapshot(saved)
+        assertEquals(saved, sound.currentSnapshot())
+    }
+
+    @Test fun legacyPrefsMigrateAndInvalidLiveRecipeFallsBack() {
+        prefs.edit().clear().putFloat("dsp_speed", .85f).putFloat("eq_bass", 20f)
+            .putString("dsp_recipe", "{broken}").commit()
+        val sound = controller()
+        assertEquals(.85f, sound.currentSnapshot().speedPitch.speed)
+        assertEquals(12f, sound.currentSnapshot().bassDb)
+        sound.applyToEngine()
+        assertTrue(io.github.roggzuay.ondalune.data.recipe.RecipeCodec.decode(prefs.getString("dsp_recipe", "")!!)
+            is io.github.roggzuay.ondalune.data.recipe.RecipeResult.Ok)
+    }
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val prefs = app.getSharedPreferences("sound_controller_test", Context.MODE_PRIVATE)
     private val engine = OndalunePlaybackRuntime.getOrCreateEngine(app, OpenSubsonicClient())
     private val banners = mutableListOf<String>()
     private fun controller() = SoundController(prefs, engine) { banners += it }
+
+    @Test
+    fun movingAnEffectKeepsTheLabelOfAHandTweakedCurve() {
+        prefs.edit().clear().commit()
+        val sound = controller()
+        sound.selectEqualizerPreset(EqualizerPreset.WARM_ANALOG)
+        sound.updateCustomEqBand(4, 1f)
+        sound.updateLiveSound { it.copy(punch = .5f) }
+        assertEquals(EqualizerPreset.WARM_ANALOG, sound.currentSnapshot().eqPreset)
+        assertEquals(1f, sound.currentSnapshot().eqBandsDb[4])
+        assertEquals(EqualizerPreset.WARM_ANALOG.name, prefs.getString("eq_preset", null))
+    }
 
     @Test
     fun speedReverbAndEqSurviveARestart() {

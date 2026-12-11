@@ -7,10 +7,20 @@ import io.github.roggzuay.ondalune.data.model.SoundProfile
 import io.github.roggzuay.ondalune.data.model.SoundProfileScope
 import io.github.roggzuay.ondalune.data.model.SoundSnapshot
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
+import io.github.roggzuay.ondalune.data.model.asMoments
 import io.github.roggzuay.ondalune.data.model.blendTo
 import io.github.roggzuay.ondalune.data.model.snapshot
 import io.github.roggzuay.ondalune.data.model.soundGlideEase
 import io.github.roggzuay.ondalune.data.model.soundProfileOf
+import io.github.roggzuay.ondalune.data.model.withRememberedLoops
+import io.github.roggzuay.ondalune.data.recipe.RecipeCodec
+import io.github.roggzuay.ondalune.data.recipe.RecipeResult
+import io.github.roggzuay.ondalune.data.recipe.SavedPresetDao
+import io.github.roggzuay.ondalune.data.recipe.SoundRecipe
+import io.github.roggzuay.ondalune.data.recipe.matches
+import io.github.roggzuay.ondalune.data.recipe.toRecipeSound
+import io.github.roggzuay.ondalune.data.recipe.toSnapshot
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -43,8 +53,13 @@ class SoundProfileController(
      * afresh each time, so turning it off stops the next write instead of needing a restart.
      */
     private val keepHistory: () -> Boolean = { true },
+    private val presets: SavedPresetDao,
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
+    var onRecipeApplied: (String, List<io.github.roggzuay.ondalune.data.recipe.Moment>) -> Unit = { _, _ -> }
+    private var pendingMoments = emptyList<io.github.roggzuay.ondalune.data.recipe.Moment>()
+    private var offeredMoments = emptyList<io.github.roggzuay.ondalune.data.recipe.Moment>()
+    private var playGeneration = 0L
     val profiles: StateFlow<List<SoundProfile>> = dao.observeSoundProfiles()
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -121,8 +136,9 @@ class SoundProfileController(
                 sound.speedPitchState,
                 sound.reverbState,
                 sound.equalizerPreset,
-                sound.customEqBands
-            ) { _, _, _, _ -> sound.currentSnapshot() }.collectLatest { live ->
+                sound.customEqBands,
+                combine(sound.bassDb, sound.trebleDb) { bass, treble -> bass to treble }
+            ) { _, _, _, _, _ -> sound.currentSnapshot() }.collectLatest { live ->
                 delay(SoundSettleMs)
                 rememberSound(live)
             }
@@ -142,6 +158,10 @@ class SoundProfileController(
         if (playRow != null) correctPlayRow(live) else openPlayRow(live)
     }
 
+    private fun historyRecipe(snapshot: SoundSnapshot): String = RecipeCodec.encode(
+        SoundRecipe(id = UUID.randomUUID().toString(), sound = snapshot.toRecipeSound(includeEq = true))
+    )
+
     /** Opens a row mid-play, for a sound changed before the play was counted. */
     private suspend fun openPlayRow(live: SoundSnapshot) {
         val track = playing ?: return
@@ -153,7 +173,7 @@ class SoundProfileController(
             serverId = track.serverId,
             trackId = track.id,
             playedAt = now(),
-            sound = live.stored(),
+            recipe = historyRecipe(live),
             hadProfile = profileFor(track) != null
         )
         val id = runCatching { dao.recordPlay(entry) }.getOrNull() ?: return
@@ -171,7 +191,7 @@ class SoundProfileController(
         val row = playRow ?: return
         if (playing?.id != row.trackId) return
         if (!live.differsFrom(row.snapshot)) return
-        val corrected = row.copy(sound = live.stored())
+        val corrected = row.copy(recipe = RecipeCodec.encode(row.sound.copy(sound = live.toRecipeSound(includeEq = true))))
         val rows = runCatching { dao.updatePlay(corrected) }.getOrDefault(0)
         // Zero means the row is gone, so stop trying to correct it.
         playRow = if (rows > 0) corrected else null
@@ -180,6 +200,12 @@ class SoundProfileController(
     /** The Home card asked for this song, played the way it was played before. */
     fun playWith(trackId: String, snapshot: SoundSnapshot) {
         pendingApply = trackId to snapshot
+        pendingMoments = emptyList()
+    }
+
+    fun playWith(trackId: String, recipe: SoundRecipe) {
+        playWith(trackId, recipe.sound.toSnapshot(soundBeforeProfile ?: sound.currentSnapshot()))
+        pendingMoments = recipe.moments
     }
 
     /**
@@ -250,6 +276,7 @@ class SoundProfileController(
      * offered, or put on straight away when [autoApply] is set.
      */
     fun onTrackStarted(track: SubsonicTrack?, autoApply: Boolean) {
+        val thisPlay = ++playGeneration
         // A slide belongs to the song it was bending. Land it before anything else so the sound
         // this song starts from is a settled one.
         stopGliding()
@@ -262,8 +289,12 @@ class SoundProfileController(
         sound.onPlaybackStarted()
         val wanted = pendingApply
         pendingApply = null
+        val moments = pendingMoments
+        pendingMoments = emptyList()
+        offeredMoments = emptyList()
         if (track != null && wanted != null && wanted.first == track.id) {
             putProfileOn(wanted.second)
+            onRecipeApplied(track.id, moments)
             _offer.value = SoundOffer(track.id, wanted.second, applied = true)
             return
         }
@@ -275,13 +306,29 @@ class SoundProfileController(
         scope.launch {
             val saved = profileFor(track)
             // The song may have moved on while the row was being read.
-            if (playing?.id != track.id) return@launch
+            if (playing != track || playGeneration != thisPlay) return@launch
             if (saved == null) {
+                takeProfileOff()
+                val recipe = presets.getAllOnce().asSequence()
+                    .mapNotNull { (RecipeCodec.decode(it.recipe) as? RecipeResult.Ok)?.recipe }
+                    .firstOrNull { it.madeOn?.matches(track) == true }
+                if (playing != track || playGeneration != thisPlay) return@launch
+                if (recipe != null) {
+                    offeredMoments = recipe.moments
+                    _offer.value = SoundOffer(track.id, recipe.sound.toSnapshot(sound.currentSnapshot()), applied = false)
+                }
+                return@launch
+            }
+            val recipe = (RecipeCodec.decode(saved.recipe) as? RecipeResult.Ok)?.recipe ?: run {
                 takeProfileOff()
                 return@launch
             }
-            val snapshot = saved.snapshot
-            if (autoApply) putProfileOn(snapshot)
+            val snapshot = recipe.sound.toSnapshot(soundBeforeProfile ?: sound.currentSnapshot())
+            offeredMoments = recipe.moments
+            if (autoApply) {
+                putProfileOn(snapshot)
+                onRecipeApplied(track.id, recipe.moments)
+            }
             _offer.value = SoundOffer(track.id, snapshot, applied = autoApply)
         }
     }
@@ -303,6 +350,7 @@ class SoundProfileController(
         // Marked applied straight away: the tap has been taken, and the strip switches to showing
         // the slide rather than still asking a question that has been answered.
         _offer.value = offered.copy(applied = true)
+        onRecipeApplied(offered.trackId, offeredMoments)
         // Claimed here rather than at the end so that a song change mid-slide still gives your own
         // sound back, and so a slide that is cut short is not remembered as your sound.
         if (soundBeforeProfile == null) soundBeforeProfile = soundAtStart
@@ -370,13 +418,16 @@ class SoundProfileController(
         }
         if (scopeId.isEmpty()) return
         scope.launch {
+            // A song's remembered loops travel with its own profile; an album has no loops.
+            val loops = if (profileScope == SoundProfileScope.TRACK) dao.rememberedLoops(track.serverId, track.id) else emptyList()
             dao.upsertSoundProfile(
                 soundProfileOf(
                     serverId = track.serverId,
                     scope = profileScope,
                     scopeId = scopeId,
                     snapshot = snapshot,
-                    updatedAt = now()
+                    updatedAt = now(),
+                    moments = loops.asMoments()
                 )
             )
         }
@@ -387,6 +438,14 @@ class SoundProfileController(
         if (soundBeforeProfile == null) soundBeforeProfile = soundAtStart
         _offer.value = SoundOffer(track.id, snapshot, applied = true)
     }
+
+    /**
+     * [recipe] ready to export as a preset for [track]: the song's remembered loops are appended
+     * as loop moments, within the recipe's limit. Importing or applying such a preset never writes
+     * loops back; it only reads them out.
+     */
+    suspend fun recipeWithRememberedLoops(track: SubsonicTrack, recipe: SoundRecipe): SoundRecipe =
+        recipe.withRememberedLoops(dao.rememberedLoops(track.serverId, track.id))
 
     /** Forgets a saved sound. */
     fun forget(serverId: Long, profileScope: SoundProfileScope, scopeId: String) {
@@ -422,7 +481,7 @@ class SoundProfileController(
             serverId = track.serverId,
             trackId = track.id,
             playedAt = now(),
-            sound = sound.currentSnapshot().stored(),
+            recipe = historyRecipe(sound.currentSnapshot()),
             hadProfile = profileFor(track) != null
         )
         val id = dao.recordPlay(entry)

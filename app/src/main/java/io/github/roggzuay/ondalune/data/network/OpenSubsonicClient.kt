@@ -459,6 +459,7 @@ class OpenSubsonicClient {
             // made-up format, bit depth, sample rate, tempo or year.
             bitRate = s.optInt("bitRate", 0),
             suffix = s.optString("suffix", "").uppercase(),
+            musicBrainzId = s.optString("musicBrainzId").takeUnless { it.isBlank() || it == "null" },
             bitDepth = s.optInt("bitDepth", 0),
             samplingRate = s.optInt("samplingRate", 0),
             channelCount = s.optInt("channelCount", 0),

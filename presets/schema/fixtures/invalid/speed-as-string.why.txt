@@ -1,0 +1,1 @@
+sound.speed is the string "0.9"; numbers are never read from text.

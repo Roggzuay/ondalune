@@ -69,6 +69,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -124,6 +127,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -1539,13 +1545,66 @@ fun ExpressiveTransportGroup(
     onSkipPrevious: () -> Unit,
     onTogglePlay: () -> Unit,
     onSkipNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlayPress: (() -> Unit)? = null,
+    onPlayLongPress: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedbackManager.current ?: rememberHapticFeedbackManager()
     val sideHeight = 64.dp
     val prevSource = remember { MutableInteractionSource() }
     val playSource = remember { MutableInteractionSource() }
     val nextSource = remember { MutableInteractionSource() }
+    val press by rememberUpdatedState(onPlayPress)
+    val hold by rememberUpdatedState(onPlayLongPress)
+    val toggle by rememberUpdatedState(onTogglePlay)
+    val playing by rememberUpdatedState(isPlaying)
+    val playGesture = if (onPlayPress == null && onPlayLongPress == null) Modifier else Modifier
+        .semantics {
+            if (onPlayLongPress != null) onLongClick("Sound shortcuts") {
+                press?.invoke()
+                hold?.invoke()
+                true
+            }
+        }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                // Consume before the button's own click detector so a hold cannot also click.
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                down.consume()
+                press?.invoke()
+                val interaction = PressInteraction.Press(down.position)
+                playSource.tryEmit(interaction)
+                val holdDeadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                var held = false
+                var draggedOff = false
+                var released = false
+                try {
+                    while (!released) {
+                        val remaining = holdDeadline -
+                            (currentEvent.changes.firstOrNull { it.id == down.id }?.uptimeMillis ?: down.uptimeMillis)
+                        val event = if (held || draggedOff || hold == null) awaitPointerEvent(PointerEventPass.Initial)
+                        else withTimeoutOrNull(remaining.coerceAtLeast(1L)) { awaitPointerEvent(PointerEventPass.Initial) }
+                        if (event == null) {
+                            held = true
+                            hold?.invoke()
+                        } else {
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            event.changes.forEach { it.consume() }
+                            if (change == null || !change.pressed) {
+                                released = true
+                                if (!held) {
+                                    haptics.performPlayPauseTransition(isStartingPlay = !playing)
+                                    toggle()
+                                }
+                            } else if (change.position.x < 0f || change.position.x > size.width ||
+                                change.position.y < 0f || change.position.y > size.height) draggedOff = true
+                        }
+                    }
+                } finally {
+                    playSource.tryEmit(if (released) PressInteraction.Release(interaction) else PressInteraction.Cancel(interaction))
+                }
+            }
+        }
 
     val playCorner by animateDpAsState(
         targetValue = if (isPlaying) 28.dp else 44.dp,
@@ -1601,6 +1660,7 @@ fun ExpressiveTransportGroup(
                         .weight(2f)
                         .height(88.dp)
                         .animateWidth(playSource)
+                        .then(playGesture)
                         .testTag("now_playing_play_button")
                 ) {
                     AnimatedContent(

@@ -14,6 +14,9 @@ internal class AudibleClock {
     @Volatile private var seekTargetMs = 0L
     /** First AudioTrack frame of the audio from the last seek; what is queued before it is from the old position. */
     @Volatile private var seekFrame = 0L
+    /** First AudioTrack frame after a loop jump; frames before it still map through [preJumpOriginMs]. */
+    @Volatile private var jumpFrame = -1L
+    @Volatile private var preJumpOriginMs = 0L
 
     /** A new AudioTrack starts counting frames from zero. */
     fun restart() {
@@ -21,6 +24,20 @@ internal class AudibleClock {
         originMs = 0L
         seekTargetMs = 0L
         seekFrame = 0L
+        jumpFrame = -1L
+    }
+
+    /**
+     * The song position jumps (a loop going back for its next pass) [offsetFrames] into the audio
+     * the next [wrote] reports. What is queued before that point keeps the position it had, so the
+     * clock only goes back once the jump is actually heard.
+     *
+     * One seam is kept pending at a time: a second jump before the first is heard replaces it. Loops
+     * are at least [MomentPlayer.MinLoopMs] long, longer than the AudioTrack's buffer, so that doesn't happen.
+     */
+    fun jumped(offsetFrames: Int) {
+        preJumpOriginMs = originMs
+        jumpFrame = writtenFrames + offsetFrames
     }
 
     /** [frames] more went to the AudioTrack, and the decoder now stands at [decoderPositionMs]. */
@@ -39,6 +56,7 @@ internal class AudibleClock {
     fun seekApplied(sampleRate: Int) {
         originMs = seekTargetMs - writtenFrames * 1000L / sampleRate
         seekFrame = writtenFrames
+        jumpFrame = -1L
     }
 
     /**
@@ -59,6 +77,7 @@ internal class AudibleClock {
             played = presented.coerceIn((consumed - sampleRate).coerceAtLeast(0L), consumed)
         }
         if (played < seekFrame) return seekTargetMs
-        return (originMs + played * 1000L / sampleRate).coerceAtLeast(0L)
+        val origin = if (played < jumpFrame) preJumpOriginMs else originMs
+        return (origin + played * 1000L / sampleRate).coerceAtLeast(0L)
     }
 }

@@ -340,6 +340,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     LaunchedEffect(isPlayerExpanded) { playerSheet.settleTo(isPlayerExpanded, playerSheetScope) }
     val playerShown by remember { derivedStateOf { playerSheet.fraction > 0f } }
     val isSonicLabOpen by viewModel.isSonicLabSheetOpen.collectAsStateWithLifecycle()
+    var sonicLabAtEffects by remember { mutableStateOf(false) }
+    LaunchedEffect(isSonicLabOpen) { if (!isSonicLabOpen) sonicLabAtEffects = false }
     val isSpeedPitchOpen by viewModel.isSpeedPitchSheetOpen.collectAsStateWithLifecycle()
     val isSleepTimerOpen by viewModel.isSleepTimerSheetOpen.collectAsStateWithLifecycle()
     val isUserServerOpen by viewModel.isUserServerSheetOpen.collectAsStateWithLifecycle()
@@ -374,6 +376,11 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
     val eqPreset by viewModel.sound.equalizerPreset.collectAsStateWithLifecycle()
     val customEqBands by viewModel.sound.customEqBands.collectAsStateWithLifecycle()
+    val eqBassDb by viewModel.sound.bassDb.collectAsStateWithLifecycle()
+    val eqTrebleDb by viewModel.sound.trebleDb.collectAsStateWithLifecycle()
+    val liveRecipeSound by viewModel.sound.liveSound.collectAsStateWithLifecycle()
+    val loopUi by viewModel.loops.ui.collectAsStateWithLifecycle()
+    val localEffectsSupported by viewModel.sound.effectsSupported.collectAsStateWithLifecycle()
     val customizationSettings by viewModel.customizationSettings.collectAsStateWithLifecycle()
     val localFolders by viewModel.musicFolders.localFolders.collectAsStateWithLifecycle()
     val folderScan by viewModel.musicFolders.folderScan.collectAsStateWithLifecycle()
@@ -1448,7 +1455,19 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                 onOpenSonicLab = { viewModel.setSonicLabSheetOpen(true) },
                                 onPlayQueueTrack = { viewModel.playback.playFromQueue(it) },
                                 onRemoveQueueTrack = viewModel.playback::removeTrackFromQueue,
-                                onMoveQueueTrack = viewModel.playback::moveQueueTrack
+                                onMoveQueueTrack = viewModel.playback::moveQueueTrack,
+                                liveSound = liveRecipeSound,
+                                loopUi = loopUi,
+                                onSoundChange = viewModel.sound::updateLiveSound,
+                                onShortcutReset = viewModel.sound::resetShortcut,
+                                onResetAllSound = viewModel::resetAllSound,
+                                onPlayPress = { viewModel.loops.press() },
+                                onLoopFire = { viewModel.loops.fire() },
+                                onLoopLength = viewModel.loops::setLength,
+                                onLoopRepeats = viewModel.loops::setRepeats,
+                                onLoopRemember = viewModel.loops::setRemember,
+                                onLoopStop = viewModel.loops::stop,
+                                onAllSounds = { sonicLabAtEffects = true; viewModel.setSonicLabSheetOpen(true) }
                             )
                         }
                     } }
@@ -1539,10 +1558,19 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                 ) {
                     val onMobileData = remember { viewModel.onMobileData() }
                     SonicLabModalOverlay(
+                        startAtEffects = sonicLabAtEffects,
+                        liveSound = liveRecipeSound,
+                        tempoBpm = currentTrack?.bpm?.takeIf { it > 0 }?.toFloat(),
+                        effectsAvailable = localEffectsSupported && !castState.connected,
+                        onUpdateLiveSound = viewModel.sound::updateLiveSound,
                         moodMixes = homeShelves.mixes.filter { it.key.startsWith("mood:") },
                         songAnalysisOn = customizationSettings.songAnalysis,
                         activePreset = eqPreset,
                         customBandsDb = customEqBands,
+                        bassDb = eqBassDb,
+                        trebleDb = eqTrebleDb,
+                        onUpdateBass = viewModel.sound::updateBassDb,
+                        onUpdateTreble = viewModel.sound::updateTrebleDb,
                         streamQuality = customizationSettings.streamQuality(onMobileData),
                         onMobileData = onMobileData,
                         onSetStreamQuality = { viewModel.setStreamQuality(onMobileData, it) },

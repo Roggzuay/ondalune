@@ -8,7 +8,11 @@ import io.github.roggzuay.ondalune.data.model.ReverbState
 import io.github.roggzuay.ondalune.data.model.snapshot
 import io.github.roggzuay.ondalune.data.network.OpenSubsonicClient
 import io.github.roggzuay.ondalune.ui.viewmodel.SoundController
-import io.github.roggzuay.ondalune.widget.OndalunePlaybackRuntime
+import io.github.roggzuay.ondalune.audio.OndaluneAudioEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlin.math.PI
 import kotlin.math.log10
 import kotlin.math.pow
@@ -31,7 +35,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class EngineEqTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val engine = OndalunePlaybackRuntime.getOrCreateEngine(app, OpenSubsonicClient())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val engine = OndaluneAudioEngine(app, OpenSubsonicClient(), scope)
     private val rate = 48_000
 
     @Before
@@ -43,6 +48,7 @@ class EngineEqTest {
     @After
     fun flatAgain() {
         engine.setEqualizerBandsDb(List(5) { 0f })
+        scope.cancel()
     }
 
     /** What a -20 dBFS sine at [hz] comes out as through the engine, in dB relative to going in. */
@@ -77,6 +83,15 @@ class EngineEqTest {
         val rms = sqrt(sum / counted)
         val inRms = amplitude / sqrt(2.0)
         return (20.0 * log10(rms / inRms)).toFloat()
+    }
+
+    @Test
+    fun shelvesReachTheRealtimeEngineAndReset() {
+        engine.setEqualizerBandsDb(List(5) { 0f }, bassDb = 6f, trebleDb = -6f)
+        assertTrue(engineGainDbAt(40f) - engineGainDbAt(1000f) > 5f)
+        assertTrue(engineGainDbAt(1000f) - engineGainDbAt(18000f) > 5f)
+        engine.setEqualizerBandsDb(List(5) { 0f })
+        assertEquals(0f, engineGainDbAt(40f), .1f)
     }
 
     @Test

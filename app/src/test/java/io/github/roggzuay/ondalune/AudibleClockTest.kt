@@ -95,4 +95,16 @@ class AudibleClockTest {
         val head = (frames and 0xFFFFFFFFL).toInt()
         assertEquals(99_000, clock.positionMs(rate, head = head, playing = true))
     }
+
+    @Test
+    fun `a loop going back is heard when it plays, not when it is queued`() {
+        val clock = twoSecondsIn()
+        // Half a second more goes out; a quarter of a second in, a loop goes back to 1 s.
+        clock.jumped(offsetFrames = rate / 4)
+        clock.wrote(rate / 2, decoderPositionMs = 1_250, sampleRate = rate)
+
+        assertEquals("before the jump: still where it was", 2_000, clock.positionMs(rate, head = 2 * rate, playing = true))
+        assertEquals("just before it", 2_240, clock.positionMs(rate, head = 2 * rate + rate / 4 - rate / 100, playing = true))
+        assertEquals("after it: from the loop's start", 1_100, clock.positionMs(rate, head = 2 * rate + rate / 4 + rate / 10, playing = true))
+    }
 }
