@@ -916,7 +916,7 @@ enum class CrossfeedLevel(
 enum class EqualizerPreset(
     val label: String,
     val description: String,
-    val bandsDb: List<Float> // 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz (-10f..+10f)
+    val bandsDb: List<Float> // 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz (-12f..+12f)
 ) {
     FLAT_STUDIO("Flat", "No EQ: every band at 0 dB", listOf(0f, 0f, 0f, 0f, 0f)),
     WARM_ANALOG("Warm", "Fuller low-mids, softer highs", listOf(3.5f, 4.2f, 1.0f, -1.2f, -2.0f)),

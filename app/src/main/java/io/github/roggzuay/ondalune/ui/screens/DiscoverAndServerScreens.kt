@@ -201,6 +201,9 @@ import io.github.roggzuay.ondalune.data.model.LibrarySortOption
 import io.github.roggzuay.ondalune.data.model.TabDisplayPreference
 import io.github.roggzuay.ondalune.widget.OndaluneMediaBridge
 import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.ln
+import io.github.roggzuay.ondalune.audio.OndaluneEqDsp
 import kotlin.math.roundToInt
 import io.github.roggzuay.ondalune.data.model.TempoInfo
 import androidx.compose.ui.semantics.semantics
@@ -3611,7 +3614,7 @@ fun SonicLabModalOverlay(
                                     Slider(
                                         value = dbValue,
                                         onValueChange = { onUpdateBand(idx, it) },
-                                        valueRange = -10f..10f,
+                                        valueRange = -12f..12f,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
@@ -3803,6 +3806,7 @@ private fun EqResponseCurveCanvas(
     val b3 by animateFloatAsState(bandsDb.getOrElse(3) { 0f }, spring(stiffness = Spring.StiffnessLow), label = "eq3")
     val b4 by animateFloatAsState(bandsDb.getOrElse(4) { 0f }, spring(stiffness = Spring.StiffnessLow), label = "eq4")
     val animatedBands = listOf(b0, b1, b2, b3, b4)
+    val eq = remember { OndaluneEqDsp() }
 
     Canvas(
         modifier = modifier
@@ -3821,21 +3825,25 @@ private fun EqResponseCurveCanvas(
             strokeWidth = 1.5.dp.toPx()
         )
 
-        val points = animatedBands.mapIndexed { idx, db ->
-            val x = (idx.toFloat() / (animatedBands.size - 1).coerceAtLeast(1)) * w
-            val y = midY - (db / 12f) * (h * 0.44f)
-            Offset(x, y)
+        // The curve the engine really applies: every band is its own bell, sitting where its
+        // slider says, with the turn-down that keeps a boost from clipping already in it.
+        eq.set(animatedBands)
+        val lowHz = 20f
+        val highHz = 20_000f
+        val octaves = ln(highHz / lowHz)
+        fun xAt(hz: Float) = (ln(hz / lowHz) / octaves) * w
+        fun yAt(hz: Float): Float {
+            val y = midY - (eq.responseDbAt(hz) / OndaluneEqDsp.MaxDb) * (h * 0.44f)
+            return y.coerceIn(h * 0.04f, h * 0.96f)
         }
 
         val path = Path()
-        if (points.isNotEmpty()) {
-            path.moveTo(points.first().x, points.first().y)
-            for (i in 0 until points.lastIndex) {
-                val p0 = points[i]
-                val p1 = points[i + 1]
-                val ctrlX = (p0.x + p1.x) / 2f
-                path.cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
-            }
+        val steps = 96
+        for (n in 0..steps) {
+            val hz = lowHz * exp(octaves * n / steps)
+            val x = xAt(hz)
+            val y = yAt(hz)
+            if (n == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
 
         drawPath(
@@ -3845,11 +3853,12 @@ private fun EqResponseCurveCanvas(
             style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
         )
 
-        points.forEach { pt ->
+        // A dot on the curve at each band's own centre.
+        OndaluneEqDsp.CentresHz.forEach { hz ->
             drawCircle(
                 color = primaryColor,
                 radius = 5.dp.toPx(),
-                center = pt
+                center = Offset(xAt(hz), yAt(hz))
             )
         }
     }

@@ -173,7 +173,7 @@ fun StoredSound.snapshot(): SoundSnapshot {
     val preset = runCatching { ReverbPreset.valueOf(reverbPreset) }.getOrDefault(ReverbPreset.OFF)
     val eq = runCatching { EqualizerPreset.valueOf(eqPreset) }.getOrDefault(EqualizerPreset.FLAT_STUDIO)
     val bands = eqBandsDb.split(',')
-        .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-10f, 10f) }
+        .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
         .takeIf { it.size == eq.bandsDb.size }
         ?: eq.bandsDb
     return SoundSnapshot(

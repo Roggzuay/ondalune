@@ -113,11 +113,9 @@ class OndaluneAudioEngine(
     @Volatile
     private var masterVolumeGain: Float = 1.0f
 
-    // Biquad / shelf filter state for real-time 5-band stereo EQ
-    private var lowStateL = 0f
-    private var lowStateR = 0f
-    private var highStateL = 0f
-    private var highStateR = 0f
+    // The five-band equalizer the listener hears (see [OndaluneEqDsp]), and the bands it was last set to.
+    private val eqDsp = OndaluneEqDsp()
+    private var eqAppliedBands: List<Float>? = null
 
     private val audioManager: AudioManager? =
         runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
@@ -433,10 +431,7 @@ class OndaluneAudioEngine(
             clearAudioLevels()
             // Vinyl mode starts a song the way a record starts: the needle lands first.
             vinyl.dropNeedle()
-            lowStateL = 0f
-            lowStateR = 0f
-            highStateL = 0f
-            highStateR = 0f
+            eqDsp.reset()
             requestSystemAudioFocus()
 
             try {
@@ -982,14 +977,14 @@ class OndaluneAudioEngine(
 
     fun setEqualizerBandsDb(bandsDb: List<Float>) {
         if (bandsDb.size >= 5) {
-            customEqBandsDb = bandsDb.map { it.coerceIn(-12f, 12f) }
+            customEqBandsDb = bandsDb.map { it.coerceIn(-OndaluneEqDsp.MaxDb, OndaluneEqDsp.MaxDb) }
+            syncHardwareEqualizer()
         }
     }
 
-    // EQ split-filter coefficients at the rate they were last worked out for.
-    private var eqRate = 0
-    private var eqLowCoeff = 0f
-    private var eqHighCoeff = 0f
+    /** The bands in force: the ones you set, or, if all are flat, the preset's. */
+    private fun effectiveEqBands(eqPreset: EqualizerPreset): List<Float> =
+        customEqBandsDb.takeIf { it.size >= 5 && it.any { db -> db != 0f } } ?: eqPreset.bandsDb
 
     // =========================================================================
     // Vinyl mode
@@ -1237,42 +1232,13 @@ class OndaluneAudioEngine(
         // A record gets to the song before the EQ and the reverb do.
         vinyl.process(samples, safeFrames, sampleRate)
 
-        val bands = if (customEqBandsDb.size >= 5 && customEqBandsDb.any { it != 0f }) {
-            customEqBandsDb
-        } else {
-            eqPreset.bandsDb
+        val bands = effectiveEqBands(eqPreset)
+        // Working out the curve is not free, so it is done when the bands change, not every buffer.
+        if (bands != eqAppliedBands) {
+            eqDsp.set(bands)
+            eqAppliedBands = bands
         }
-        val eqActive = bands.any { kotlin.math.abs(it) > 0.05f }
-        if (eqActive) {
-            if (sampleRate != eqRate) {
-                // Tuned at 44.1 kHz (corners near 590 Hz and 3.4 kHz); kept there at any rate.
-                eqRate = sampleRate
-                eqLowCoeff = onePoleCoeffAt(0.08f, sampleRate)
-                eqHighCoeff = onePoleCoeffAt(0.38f, sampleRate)
-            }
-            val lowGainLinear = 1.0f + (bands[0] / 18.0f)
-            val midGainLinear = 1.0f + (bands[2] / 20.0f)
-            val highGainLinear = 1.0f + (bands[4] / 18.0f)
-            val a = eqLowCoeff
-            val b = eqHighCoeff
-            for (i in 0 until safeFrames) {
-                val left = samples[i * 2]
-                val right = samples[i * 2 + 1]
-                // First-order low/high split filter for zero-phase-distortion real-time EQ
-                lowStateL += a * (left - lowStateL)
-                lowStateR += a * (right - lowStateR)
-                highStateL += b * (left - highStateL)
-                highStateR += b * (right - highStateR)
-
-                val trebleL = left - highStateL
-                val trebleR = right - highStateR
-                val midL = highStateL - lowStateL
-                val midR = highStateR - lowStateR
-
-                samples[i * 2] = (lowStateL * lowGainLinear) + (midL * midGainLinear) + (trebleL * highGainLinear)
-                samples[i * 2 + 1] = (lowStateR * lowGainLinear) + (midR * midGainLinear) + (trebleR * highGainLinear)
-            }
-        }
+        eqDsp.process(samples, safeFrames, sampleRate)
 
         // Run through the custom stereo Freeverb/Schroeder DSP engine in real time
         dsp.processStereoInterleavedFloat(samples, safeFrames)
@@ -1469,17 +1435,23 @@ class OndaluneAudioEngine(
 
     fun setEqualizerPresetLive(eqPreset: EqualizerPreset) {
         currentEqPreset = eqPreset
+        syncHardwareEqualizer()
+    }
+
+    /**
+     * Points the phone's built-in equalizer, when it has one, at the same curve the app's own
+     * filters make, so both routes sound alike.
+     */
+    private fun syncHardwareEqualizer() {
         runCatching {
             val eq = hardwareEqualizer ?: return
-            eq.enabled = eqPreset != EqualizerPreset.FLAT_STUDIO
-            val numBands = eq.numberOfBands.toInt()
+            val bands = effectiveEqBands(currentEqPreset)
+            eq.enabled = bands.any { it != 0f }
+            val curve = OndaluneEqDsp().apply { set(bands) }
             val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-            for (b in 0 until minOf(numBands, eqPreset.bandsDb.size)) {
-                val targetMb = (eqPreset.bandsDb[b] * 100f).toInt().coerceIn(minMb, maxMb).toShort()
-                eq.setBandLevel(b.toShort(), targetMb)
-            }
+            val centres = IntArray(eq.numberOfBands.toInt()) { eq.getCenterFreq(it.toShort()) }
+            val levels = hardwareBandLevelsMb(centres, range[0].toInt(), range[1].toInt(), curve)
+            for (b in levels.indices) eq.setBandLevel(b.toShort(), levels[b])
         }
     }
 

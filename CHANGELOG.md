@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.4 (2026-12-07)
+
+### Fixed
+- The EQ's 230 Hz and 3.6 kHz bands now work. Only three of the five sliders did anything before; each slider now moves its own part of the sound, and the curve on screen is the curve you hear. Boosting no longer makes the music clip: the whole sound is turned down by the height of the boost.
+
+### Changed
+- Each EQ band goes up to 12 dB (it stopped at 10 dB). Your saved curves and sound profiles keep their values.
+- Phones with a built-in equalizer follow the same curve.
+
 ## 2.2.3 (2026-12-06)
 
 ### Changed

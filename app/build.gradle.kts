@@ -51,7 +51,7 @@ tasks.withType<Test>().configureEach {
   val integrationTests = listOf(
     "*LyricsIndexTest", "*LyricsSearchFlowTest", "*LyricSearchScreenTest",
     "*ServerLyricsIndexIntegrationTest", "*LyricsSearchIntroScreenTest",
-    "*SourceFilterTest", "*ServerSaveTest", "*YouTubeMusicSourceIntegrationTest", "*InnerTubeSecurityTest"
+    "*EngineEqTest", "*SourceFilterTest", "*ServerSaveTest", "*YouTubeMusicSourceIntegrationTest", "*InnerTubeSecurityTest"
   )
   filter {
     when (providers.gradleProperty("testStage").orNull) {
@@ -74,8 +74,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Bump for every delivered update, including previews. F-Droid reads these literal values.
-    versionCode = 468700
-    versionName = "2.2.3"
+    versionCode = 468800
+    versionName = "2.2.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())

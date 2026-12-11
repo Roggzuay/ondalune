@@ -60,7 +60,7 @@ class SoundController(
     fun saveEqCurve(name: String) {
         val clean = EqCurve.cleanName(name)
         if (clean.isEmpty()) return
-        val bands = _customEqBands.value.map { it.coerceIn(-10f, 10f) }
+        val bands = _customEqBands.value.map { it.coerceIn(-12f, 12f) }
         val kept = _savedEqCurves.value.filterNot { it.name.equals(clean, ignoreCase = true) }
         val all = kept + EqCurve(clean, bands)
         val dropped = all.size - MaxSavedCurves
@@ -103,7 +103,7 @@ class SoundController(
     private fun loadPersistedBands(preset: EqualizerPreset): List<Float> {
         val stored = prefs.getString("eq_bands", "").orEmpty()
             .split(',')
-            .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-10f, 10f) }
+            .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
         return if (stored.size == preset.bandsDb.size) stored else preset.bandsDb
     }
 
@@ -446,7 +446,7 @@ class SoundController(
     fun updateCustomEqBand(bandIndex: Int, gainDb: Float) {
         val currentList = _customEqBands.value.toMutableList()
         if (bandIndex in currentList.indices) {
-            currentList[bandIndex] = gainDb.coerceIn(-10f, 10f)
+            currentList[bandIndex] = gainDb.coerceIn(-12f, 12f)
             _customEqBands.value = currentList
             engine.setEqualizerBandsDb(currentList)
             persistBands(currentList)
@@ -465,7 +465,7 @@ class SoundController(
 /** How many of your own curves are kept. */
 private const val MaxSavedCurves = 12
 
-/** An equalizer curve you shaped and named: five bands, -10 dB to +10 dB. */
+/** An equalizer curve you shaped and named: five bands, -12 dB to +12 dB. */
 data class EqCurve(val name: String, val bandsDb: List<Float>) {
     fun serialized(): String = name + ":" + bandsDb.joinToString(",")
 
@@ -480,7 +480,7 @@ data class EqCurve(val name: String, val bandsDb: List<Float>) {
             val name = raw.substring(0, at)
             val bands = raw.substring(at + 1)
                 .split(',')
-                .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-10f, 10f) }
+                .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
             return if (bands.size == 5) EqCurve(name, bands) else null
         }
     }
