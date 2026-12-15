@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.1 (unreleased)
+
+### Changed
+- "Apply last audio profile?" stays above the song title for the whole song until you tap it. It used to disappear after 15 seconds, often while the song was still loading.
+
+### Fixed
+- Putting a saved sound on late in a song keeps the EQ, bass and treble you changed while it played.
+- If you reset the sound and then put the saved one on, the next song goes back to the reset sound, not the one before it.
+
 ## 2.3.0 (2026-12-10)
 
 ### New

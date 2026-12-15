@@ -1,0 +1,3 @@
+"Apply last audio profile?" now stays above the song title for the whole song until you tap it, instead of disappearing after 15 seconds while the song was still loading.
+
+Putting a saved sound on late in a song no longer undoes EQ, bass or treble changes you made while it played.

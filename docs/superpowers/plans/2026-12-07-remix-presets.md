@@ -17,6 +17,21 @@ and through an auto-merging GitHub gallery.
 
 **Spec:** `docs/superpowers/specs/2026-12-07-remix-presets-design.md` (approved 2026-12-07). Read it with this plan; section numbers below (§n) refer to it.
 
+## Status (2026-12-13)
+
+| Part / task | State | Shipped in |
+|---|---|---|
+| Part 1: Tasks 1.1, 1.2 | Done | 2.2.4 (2bd4a5c) |
+| Part 2: Tasks 2.1–2.4 | Done | 2.3.0 (1bf7c4c) |
+| Part 3: Tasks 3.1–3.3 | Done | 2.3.0 (1bf7c4c) |
+| Task 4.1: Source ring buffer | Done | 2.3.0, built for the Loop shortcut |
+| Task 4.2: Moment player | **Partial.** The loop path shipped with the Loop shortcut (plan `2026-12-10-player-shortcuts.md`). Stutter, the change layer (sweep, echo throw), fades, start/end moments, `release()` and `replaceQueuedAudio()` are still open. See the note in Task 4.2. | 2.3.0 (loop only) |
+| Task 4.3: Mark button, draft, marks list | Open | 2.4.0 (480000) |
+| Part 5: Task 5.1 | Open | 2.5.0 (490000), with Part 6 |
+| Part 6: Tasks 6.1–6.3 | Open. Task 6.2 creates a public repo: ask first. | 2.5.0 (490000) |
+
+The remaining 4.2 work and Task 4.3 ship together as 2.4.0. Part 5 and Part 6 move to 2.5.0. The ledger is `.superpowers/sdd/2026-12-07-remix-presets/progress.md`.
+
 ## Global Constraints
 
 **Platform and dependencies**
@@ -61,7 +76,7 @@ and through an auto-merging GitHub gallery.
 **Workflow** (overrides the template's per-task commits)
 - Each Part ends with these steps, in order:
   1. Run unit, integration and perf for both variants.
-  2. Build a preview APK and send it via Blip to device m3q.
+  2. Build a preview APK and send it with `blip --file=<apk>` (no `--peer`; the user picks the phone).
   3. The user tests it.
   4. Ask once (yes/no) about a subagent review.
   5. Fix what the review finds.
@@ -123,7 +138,7 @@ task named.
   - Coefficients are recomputed only when a value or the sample rate changes.
   - Bands at 0 dB are skipped.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Helper: `gainDbAt(eq, hz, rate)` feeds a 2 s sine at −12 dBFS through `process` and measures the RMS of the last 0.5 s against the input RMS.
 
@@ -150,14 +165,14 @@ Helper: `gainDbAt(eq, hz, rate)` feeds a 2 s sine at −12 dBFS through `process
 @Test fun responseMatchesMeasurement()           // for 9 log-spaced freqs, |responseDbAt - gainDbAt| < 0.5
 ```
 
-- [ ] **Step 2: Run, expect a compile failure**
+- [x] **Step 2: Run, expect a compile failure**
 
 Run: `./gradlew testDebugUnitTest --tests '*EqDspTest' -q 2>&1 | tail -n 20`
 Expected: unresolved `OndaluneEqDsp`.
 
-- [ ] **Step 3: Implement `Biquad` and `OndaluneEqDsp` with the interfaces above**
+- [x] **Step 3: Implement `Biquad` and `OndaluneEqDsp` with the interfaces above**
 
-- [ ] **Step 4: Run and expect a pass**
+- [x] **Step 4: Run and expect a pass**
 
 Run: the Step 2 command.
 Expected: `BUILD SUCCESSFUL`, 8 tests.
@@ -188,7 +203,7 @@ Expected: `BUILD SUCCESSFUL`, 8 tests.
 - Keep today's rule: an all-zero custom list falls back to the preset's bands.
 - `EqResponseCurveCanvas` draws `OndaluneEqDsp().apply { set(bandsDb) }.responseDbAt(hz)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```kotlin
 // EngineEqTest
@@ -203,19 +218,19 @@ Expected: `BUILD SUCCESSFUL`, 8 tests.
 @Test fun clampedToDeviceRange()                // min -1500, max 1500, +12 everywhere -> no value outside range
 ```
 
-- [ ] **Step 2: Run and expect failures**
+- [x] **Step 2: Run and expect failures**
 
 Run: `./gradlew testDebugUnitTest --tests '*EngineEqTest' --tests '*HardwareEqMappingTest' -q 2>&1 | tail -n 20`
 Expected: the band 1 and band 3 tests FAIL. The mapping test fails to compile.
 
-- [ ] **Step 3: Implement the wiring above**
+- [x] **Step 3: Implement the wiring above**
 
-- [ ] **Step 4: Run the whole unit suite in both variants**
+- [x] **Step 4: Run the whole unit suite in both variants**
 
 Run: `./gradlew testDebugUnitTest -q 2>&1 | tail -n 20 && ./gradlew testDebugUnitTest -Pondalune.selfUpdate=false -q 2>&1 | tail -n 20`
 Expected: both `BUILD SUCCESSFUL`. `SoundControllerTest` and `SoundGlideTest` still pass.
 
-- [ ] **Step 5: Run the Part 1 release steps (Global Constraints → Workflow)**
+- [x] **Step 5: Run the Part 1 release steps (Global Constraints → Workflow)**
 
 Bump to 2.2.4 (versionCode 468800). Add the CHANGELOG entry "The EQ's 230 Hz and 3.6 kHz bands now work". Add the fastlane changelog `468800.txt`.
 
@@ -506,7 +521,7 @@ Expected: PASS. `SoundProfileTest` and `SoundProfileControllerTest` pass after t
 - [x] **Step 1: Failing tests:** `everyEffectCardIsShown`, `movingFilterCutoffUpdatesSound`, `echoDivisionHiddenWithoutTempo`, `resetReturnsEffectToNull`.
 - [x] **Step 2: Run** `./gradlew testDebugUnitTest --tests '*EffectsPanelTest' -q 2>&1 | tail -n 20`. Expected: FAIL.
 - [x] **Step 3: Implement.**
-- [x] **Step 4: Run.** Expected: PASS. (Parts 2–4 release together as 2.3.0; see Task 4.3 Step 5.)
+- [x] **Step 4: Run.** Expected: PASS. (Parts 2–3 shipped in 2.3.0, with Task 4.1 and the loop path of Task 4.2.)
 
 ---
 
@@ -522,12 +537,32 @@ Expected: PASS. `SoundProfileTest` and `SoundProfileControllerTest` pass after t
 - Produces: `class SourceRingBuffer(capacityFrames: Int) { fun write(samples: FloatArray, frames: Int, firstSongFrame: Long); fun read(fromSongFrame: Long, dest: FloatArray, frames: Int): Int /*frames available, 0 if evicted*/; fun clear() }`
 - Capacity is 20 s at the current rate (§3).
 
-- [ ] **Step 1: Failing tests:** `readsBackWhatWasWritten`, `evictedRangeReturnsZero`, `readAcrossWrapIsContiguous`, `clearForgetsEverything`.
-- [ ] **Step 2: Run** `./gradlew testDebugUnitTest --tests '*SourceRingBufferTest' -q 2>&1 | tail -n 20`. Expected: compile failure.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run.** Expected: PASS.
+- [x] **Step 1: Failing tests:** `readsBackWhatWasWritten`, `evictedRangeReturnsZero`, `readAcrossWrapIsContiguous`, `clearForgetsEverything`.
+- [x] **Step 2: Run** `./gradlew testDebugUnitTest --tests '*SourceRingBufferTest' -q 2>&1 | tail -n 20`. Expected: compile failure.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run.** Expected: PASS.
 
 ### Task 4.2: Moment player in the engine
+
+> **Status 2026-12-13: partial.** `MomentPlayer.kt`, the engine wiring and `AudibleClock` shipped in 2.3.0 for the Loop shortcut. The shipped API is loop-only and differs from the interface below:
+> - `trigger(startSongMs, lengthMs, repeats, sampleRate)`, `rearm`, `stop`, `cancel`, `reset`, `trackChanged`;
+> - `schedule(loops: List<Moment.Loop>)`, reached through `OndaluneAudioEngine.scheduleLoops`;
+> - `process`, `render`, `decoderFramesWanted` and `setSongEnd`, using two heads (decoder and output).
+>
+> `LoopController` schedules remembered loops plus track and album profile loops. This covers Ruling 10 for loops.
+>
+> **Still to do:**
+> - `Stutter`, `Change` (sweep, echo throw), `FadeIn`, `FadeOut`, `Start` and `End` moments;
+> - `release()`, `changeLayerAt()` and `replaceQueuedAudio()`;
+> - scheduling every moment kind, not only loops.
+>
+> Extend the shipped API; don't replace it. `LoopController`, the Loop menu and `LoopShortcutIntegrationTest` depend on it.
+>
+> Test status:
+> - Covered: `loopRepeatsExactFrameCount` (as `loopPlaysExactlyRepeatsPasses`), `loopInBeatsUsesBpm`, `seekCancelsRunningLoop` and `loopPastSongEndClamps`.
+> - Open: `stutterReplaysSlice`, `transitionEndsLoop` (crossfade path; `trackChangeDropsLoopAndSchedule` covers only a track change), `changeLayerUndoneBySeekBack`, `nonMatchingSongSchedulesNothing`, `fadeInStartsSilent` and `startMomentSkipsIntro`.
+>
+> This remainder ships with Task 4.3.
 
 **Files:**
 - Create: `app/src/main/java/io/github/roggzuay/ondalune/audio/MomentPlayer.kt`
@@ -610,7 +645,7 @@ Expected: PASS. `SoundProfileTest` and `SoundProfileControllerTest` pass after t
 - [ ] **Step 2: Run** `./gradlew testDebugUnitTest --tests '*RemixDraftControllerTest' -q 2>&1 | tail -n 20`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run, then on the emulator** run `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.roggzuay.ondalune.MarkLatencyE2ETest 2>&1 | tail -n 15`. Expected: PASS.
-- [ ] **Step 5: Run the Part 2–4 release steps** as 2.3.0 (versionCode 470000).
+- [ ] **Step 5: Run the Part 4 release steps** as 2.4.0 (versionCode 480000). This includes the rest of Task 4.2.
 
 ---
 
@@ -750,4 +785,4 @@ Creating the repo is outward-facing, so ask the user before Step 1.
 - [ ] **Step 2: Run** `./gradlew testDebugUnitTest --tests '*Gallery*' -q 2>&1 | tail -n 20`. Expected: FAIL.
 - [ ] **Step 3: Implement.** If `proposeUrl` returns null, copy to the clipboard and open the page without `value`, with the message "Paste, then Propose".
 - [ ] **Step 4: Run the unit and integration tests, then `GalleryE2ETest` on the emulator.** Expected: PASS.
-- [ ] **Step 5: Run the Part 5 + 6 release steps** as 2.4.0 (versionCode 480000).
+- [ ] **Step 5: Run the Part 5 + 6 release steps** as 2.5.0 (versionCode 490000).

@@ -350,6 +350,59 @@ class SoundProfileControllerTest {
     }
 
 
+    // The strip's question waits for the whole song, so the tap can come long after the offer was
+    // made. Whatever you did to the sound in between is yours and has to survive it.
+
+    @Test
+    fun `a late tap keeps the bass and EQ you changed while the question waited`() = runTest(UnconfinedTestDispatcher()) {
+        db.dao().upsertSoundProfile(soundProfileOf(1, SoundProfileScope.TRACK, track.id, slowed, 1))
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        sound.updateCustomEqBand(0, 4f)
+        sound.updateBassDb(5f)
+
+        profiles.applyOffer()
+        landSlide()
+
+        assertEquals(0.80f, sound.currentSnapshot().speedPitch.speed, 0.001f)
+        assertEquals(4f, sound.currentSnapshot().eqBandsDb[0], 0.001f)
+        assertEquals(5f, sound.currentSnapshot().bassDb, 0.001f)
+    }
+
+    @Test
+    fun `a late tap keeps your bass when the song before had its saved sound on`() = runTest(UnconfinedTestDispatcher()) {
+        db.dao().upsertSoundProfile(soundProfileOf(1, SoundProfileScope.ALBUM, track.albumId, slowed, 1))
+        val profiles = wiredController()
+        profiles.onTrackStarted(track, autoApply = false)
+        profiles.applyOffer()
+        landSlide()
+
+        profiles.onTrackStarted(track.copy(id = "s2"), autoApply = false)
+        sound.updateBassDb(5f)
+        profiles.applyOffer()
+        landSlide()
+
+        assertEquals(5f, sound.currentSnapshot().bassDb, 0.001f)
+    }
+
+    @Test
+    fun `resetting and then tapping late gives the reset sound back on the next song`() = runTest(UnconfinedTestDispatcher()) {
+        db.dao().upsertSoundProfile(soundProfileOf(1, SoundProfileScope.TRACK, track.id, slowed, 1))
+        val profiles = wiredController()
+        sound.setPlaybackSpeed(1.10f)
+        profiles.onTrackStarted(track, autoApply = false)
+
+        profiles.onSoundResetByHand()
+        sound.resetSpeedAndPitch()
+        sound.resetReverbToDry()
+        profiles.applyOffer()
+        landSlide()
+        assertEquals(0.80f, sound.speedPitchState.value.speed, 0.001f)
+
+        profiles.onTrackStarted(track.copy(id = "s2", albumId = "al2"), autoApply = false)
+        assertEquals(1.00f, sound.speedPitchState.value.speed, 0.001f)
+    }
+
     @Test
     fun `a sound you save while listening comes off the next song, back to how the song started`() = runTest(UnconfinedTestDispatcher()) {
         val profiles = controller()

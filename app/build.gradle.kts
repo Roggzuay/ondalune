@@ -77,8 +77,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Bump for every delivered update, including previews. F-Droid reads these literal values.
-    versionCode = 470000
-    versionName = "2.3.0"
+    versionCode = 470100
+    versionName = "2.3.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())

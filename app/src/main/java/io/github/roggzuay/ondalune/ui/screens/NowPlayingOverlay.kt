@@ -1470,25 +1470,25 @@ private val NoGlide: State<Float> = mutableFloatStateOf(0f)
 
 /**
  * The saved sound, offered above the song title: no card, no scrim, just a line over whatever the
- * backdrop is doing. Tapping it puts the sound on; it fades by itself after a few seconds either
- * way, and nothing changes unless it is tapped.
+ * backdrop is doing. Tapping it puts the sound on. The question stays for the whole song; only the
+ * confirmation fades by itself, and nothing changes unless the strip is tapped.
  */
 @Composable
-private fun SavedSoundStrip(
+internal fun SavedSoundStrip(
     offer: SoundOffer?,
-    glide: State<Float>,
+    glide: State<Float> = NoGlide,
     onApply: () -> Unit,
     onDismiss: () -> Unit
 ) {
     // Read in the draw phase only, so a slide filling the line underneath costs no recomposition.
     val gliding by remember(glide) { derivedStateOf { glide.value > 0f } }
-    // Both states go away on their own, so the strip never becomes furniture — but the question
-    // waits fifteen seconds, because reaching the player, reading it and deciding takes longer
-    // than a strip that has already gone. A slide in progress is never interrupted; its own
-    // ending restarts this and the confirmation fades a few seconds after the song has arrived.
+    // The question has no timer. One used to start while the song was still loading, so the
+    // offer was often gone before anyone reached the player; it now waits until it is tapped or
+    // the song changes. The confirmation still fades a few seconds after the song has arrived,
+    // and a slide in progress is never interrupted: its own ending restarts this.
     LaunchedEffect(offer?.trackId, offer?.applied, gliding) {
-        if (offer == null || gliding) return@LaunchedEffect
-        delay(if (offer.applied) 4_000L else 15_000L)
+        if (offer == null || !offer.applied || gliding) return@LaunchedEffect
+        delay(4_000L)
         onDismiss()
     }
     AnimatedVisibility(

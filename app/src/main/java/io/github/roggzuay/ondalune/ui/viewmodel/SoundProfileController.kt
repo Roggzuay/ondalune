@@ -59,6 +59,9 @@ class SoundProfileController(
     var onRecipeApplied: (String, List<io.github.roggzuay.ondalune.data.recipe.Moment>) -> Unit = { _, _ -> }
     private var pendingMoments = emptyList<io.github.roggzuay.ondalune.data.recipe.Moment>()
     private var offeredMoments = emptyList<io.github.roggzuay.ondalune.data.recipe.Moment>()
+
+    /** What the strip is asking about, as it was saved: a tap fills its gaps from the sound of that moment. */
+    private var offeredSound: io.github.roggzuay.ondalune.data.recipe.RecipeSound? = null
     private var playGeneration = 0L
     val profiles: StateFlow<List<SoundProfile>> = dao.observeSoundProfiles()
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -292,6 +295,7 @@ class SoundProfileController(
         val moments = pendingMoments
         pendingMoments = emptyList()
         offeredMoments = emptyList()
+        offeredSound = null
         if (track != null && wanted != null && wanted.first == track.id) {
             putProfileOn(wanted.second)
             onRecipeApplied(track.id, moments)
@@ -315,6 +319,7 @@ class SoundProfileController(
                 if (playing != track || playGeneration != thisPlay) return@launch
                 if (recipe != null) {
                     offeredMoments = recipe.moments
+                    offeredSound = recipe.sound
                     _offer.value = SoundOffer(track.id, recipe.sound.toSnapshot(sound.currentSnapshot()), applied = false)
                 }
                 return@launch
@@ -325,6 +330,7 @@ class SoundProfileController(
             }
             val snapshot = recipe.sound.toSnapshot(soundBeforeProfile ?: sound.currentSnapshot())
             offeredMoments = recipe.moments
+            offeredSound = recipe.sound
             if (autoApply) {
                 putProfileOn(snapshot)
                 onRecipeApplied(track.id, recipe.moments)
@@ -349,13 +355,23 @@ class SoundProfileController(
         if (glideJob?.isActive == true) return
         // Marked applied straight away: the tap has been taken, and the strip switches to showing
         // the slide rather than still asking a question that has been answered.
-        _offer.value = offered.copy(applied = true)
+        // The question waits for the whole song, so the sound may have moved since it was asked.
+        // What the saved sound leaves open (EQ, bass, treble) comes from now, not from back then.
+        val current = sound.currentSnapshot()
+        val yours = soundBeforeProfile?.takeIf { current.sameEqAs(soundAtStart) } ?: current
+        val target = offeredSound?.toSnapshot(yours) ?: offered.snapshot
+        _offer.value = offered.copy(snapshot = target, applied = true)
         onRecipeApplied(offered.trackId, offeredMoments)
         // Claimed here rather than at the end so that a song change mid-slide still gives your own
-        // sound back, and so a slide that is cut short is not remembered as your sound.
-        if (soundBeforeProfile == null) soundBeforeProfile = soundAtStart
-        glideInto(offered.snapshot)
+        // sound back, and so a slide that is cut short is not remembered as your sound. It is the
+        // sound at the tap: one you bent or reset during the song is yours too.
+        if (soundBeforeProfile == null) soundBeforeProfile = current
+        glideInto(target)
     }
+
+    private fun SoundSnapshot.sameEqAs(other: SoundSnapshot) =
+        eqPreset == other.eqPreset && eqBandsDb == other.eqBandsDb &&
+            bassDb == other.bassDb && trebleDb == other.trebleDb
 
     private fun glideInto(target: SoundSnapshot) {
         val from = sound.currentSnapshot()
