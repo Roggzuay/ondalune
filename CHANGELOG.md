@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.1 (unreleased)
+## 2.3.1 (2026-12-15)
 
 ### Changed
 - "Apply last audio profile?" stays above the song title for the whole song until you tap it. It used to disappear after 15 seconds, often while the song was still loading.
