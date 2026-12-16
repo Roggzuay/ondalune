@@ -258,7 +258,7 @@ class PlayerShortcutsE2ETest {
             )
             val encoded = RecipeCodec.encode(SoundRecipe("shortcuts-e2e", sound = sound))
             prefs.edit().clear()
-                .putBoolean("onboarding_completed", true).putBoolean("intro_home_learns_seen", true)
+                .putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_home_learns_seen", true)
                 .putBoolean("intro_lyric_search_seen", true).putBoolean("hint_speed_hold_reset", true)
                 .putBoolean("cfg_auto_sound_profiles", false).putBoolean("cfg_reduce_motion", true)
                 .putBoolean("cfg_hide_mini_player_on_scroll", false)

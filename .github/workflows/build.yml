@@ -58,6 +58,8 @@ jobs:
           # the logcat that explains a failure have to be one statement.
           script: |
             adb logcat -c || true
+            # No "isn't responding" over the app: a slow first boot puts one there, and it takes Back.
+            adb shell settings put global hide_error_dialogs 1
             ./gradlew connectedDebugAndroidTest --no-configuration-cache && ./gradlew connectedDebugAndroidTest -Pondalune.selfUpdate=false --no-configuration-cache; rc=$?; adb logcat -d > e2e-logcat.txt || true; exit $rc
       - name: Performance (100 ms for a warm index of 10,000 songs)
         run: |
@@ -83,5 +85,6 @@ jobs:
           path: |
             app/build/reports/
             app/build/outputs/androidTest-results/
+            app/build/outputs/connected_android_test_additional_output/
             e2e-logcat.txt
           if-no-files-found: ignore

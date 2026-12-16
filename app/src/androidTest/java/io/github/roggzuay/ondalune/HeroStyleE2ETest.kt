@@ -73,7 +73,7 @@ class HeroStyleE2ETest {
             dao.insertTracks(listOf(track))
             dao.setActiveServer(server.id)
             prefs.edit().clear()
-                .putBoolean("onboarding_completed", true).putBoolean("intro_home_learns_seen", true)
+                .putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_home_learns_seen", true)
                 .putBoolean("intro_lyric_search_seen", true).putBoolean("cfg_initialized", true).putBoolean("cfg_seen_dock_intro", true).commit()
             OndaluneLaunchIntroTracker.markCompleted()
             scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -94,6 +94,7 @@ class HeroStyleE2ETest {
             tapInSheet("hero_layout_ORBIT")
             tapInSheet("hero_shapes_PETALS")
             compose.waitUntil(10_000) { prefs.getString("cfg_hero_shapes", null) == "PETALS" }
+            clearSystemDialogs()
             instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             compose.waitUntil(10_000) {
                 compose.mainClock.advanceTimeBy(100)
