@@ -27,10 +27,12 @@ data class SubsonicServerConfig(
 )
 
 /** Where a library comes from. Stored by name on [SubsonicServerConfig.sourceType]. */
-enum class SourceType(val label: String) {
-    SUBSONIC("OpenSubsonic"), JELLYFIN("Jellyfin"), LOCAL("This phone"),
+enum class SourceType(private val fixedLabel: String?) {
+    SUBSONIC("OpenSubsonic"), JELLYFIN("Jellyfin"), LOCAL(null),
     /** The GitHub build only ([io.github.roggzuay.ondalune.ytm.YouTubeMusic.AVAILABLE]). */
-    YOUTUBE_MUSIC("YouTube Music")
+    YOUTUBE_MUSIC("YouTube Music");
+
+    val label: String get() = fixedLabel ?: "This $deviceWord"
 }
 
 val SubsonicServerConfig.source: SourceType

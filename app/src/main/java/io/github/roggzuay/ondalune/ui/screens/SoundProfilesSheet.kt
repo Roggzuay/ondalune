@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,7 +122,7 @@ fun SoundProfilesSheet(
                         )
                         SoundProfileSwitchRow(
                             title = "Keep a record of how songs played",
-                            subtitle = "What fills this list and the card on Home. Nothing leaves your phone.",
+                            subtitle = "What fills this list and the card on Home. Nothing leaves your $deviceWord.",
                             checked = keepHistory,
                             onCheckedChange = onSetKeepHistory,
                             testTag = "toggle_keep_sound_history"
@@ -371,7 +372,7 @@ fun SavedSoundsSettings(
                 )
                 SoundProfileSwitchRow(
                     title = "Keep a record of how songs played",
-                    subtitle = "What fills the Sound Profiles card on Home. Nothing leaves your phone.",
+                    subtitle = "What fills the Sound Profiles card on Home. Nothing leaves your $deviceWord.",
                     checked = keepHistory,
                     onCheckedChange = onSetKeepHistory,
                     testTag = "settings_toggle_keep_sound_history"

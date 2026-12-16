@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.isTabletDevice
 import io.github.roggzuay.ondalune.ui.components.LocalPageBackdrop
 import io.github.roggzuay.ondalune.ui.components.BlurredCoverPage
 import io.github.roggzuay.ondalune.data.model.AlbumPageOptions
@@ -400,11 +401,14 @@ private fun ArtistPortrait(
             .clip(androidx.compose.ui.graphics.RectangleShape)
     ) {
         val haze = rememberHazeState()
+        val edges = pageEdgesLeftToRight()
+        val tablet = isTabletDevice()
         val fade = if (pageColour != null) Modifier else Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(0.45f to Color.Black, 0.82f to Color.Black.copy(alpha = 0.22f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                if (tablet) meltAtInnerEdges(edges)
             }
         Box(Modifier.fillMaxSize().then(fade).hazeSource(haze).graphicsLayer { translationY = parallax() }) {
             // The painted art and the monogram sit under the photo rather than beside it in an

@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.data.repository
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import android.content.Context
 import kotlinx.coroutines.flow.map
 import io.github.roggzuay.ondalune.data.model.TrackOverride
@@ -47,7 +48,10 @@ class OndaluneRepository(
     /** Signs in to Jellyfin servers; null in tests. */
     private val jellyfin: JellyfinClient? = null
 ) {
-    val serversFlow: Flow<List<SubsonicServerConfig>> = dao.observeServers()
+    val serversFlow: Flow<List<SubsonicServerConfig>> = dao.observeServers().map { rows ->
+        // Its row keeps the name it was made with, and a backup can bring it to another kind of device.
+        rows.map { if (it.isLocalSource) it.copy(name = "This $deviceWord") else it }
+    }
 
     fun observeTracksForServer(serverId: Long): Flow<List<SubsonicTrack>> =
         dao.observeTracksForServer(serverId)

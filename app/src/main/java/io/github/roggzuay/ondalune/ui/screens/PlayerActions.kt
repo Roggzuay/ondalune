@@ -2,6 +2,7 @@
 package io.github.roggzuay.ondalune.ui.screens
 
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -245,7 +246,7 @@ private fun PlayerMoreSheet(
                         icon = Icons.Filled.Download,
                         label = "Download",
                         state = when (status.phase) {
-                            DownloadPhase.SAVED -> "On this phone"
+                            DownloadPhase.SAVED -> "On this $deviceWord"
                             DownloadPhase.DOWNLOADING -> "Downloading"
                             DownloadPhase.QUEUED -> "Waiting to download"
                             DownloadPhase.PAUSED -> "Paused"

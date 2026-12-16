@@ -216,6 +216,96 @@ data class ActionOptions(
     val startPage: StartPage = StartPage.HOME
 )
 
+enum class TabletNavPlace(override val key: String, override val label: String) : Choice {
+    SIDE("side", "Beside the page"),
+    BOTTOM("bottom", "At the bottom")
+}
+
+enum class SidebarStyle(override val key: String, override val label: String) : Choice {
+    PLAIN("plain", "On the page"),
+    GLASS("glass", "Floating glass")
+}
+
+/** What the sidebar lists under its pages. */
+enum class SidebarList(override val key: String, override val label: String) : Choice {
+    NONE("none", "Nothing"),
+    PLAYLISTS("playlists", "Playlists"),
+    ALBUMS("albums", "Recent albums")
+}
+
+/** What stands beside the page, opposite the sidebar. */
+enum class SidePanel(override val key: String, override val label: String) : Choice {
+    NONE("none", "Nothing"),
+    PLAYER("player", "Now playing"),
+    QUEUE("queue", "Up next"),
+    LYRICS("lyrics", "Lyrics")
+}
+
+enum class PlayerBeside(override val key: String, override val label: String) : Choice {
+    LYRICS("lyrics", "Lyrics, when open"),
+    QUEUE("queue", "Up next")
+}
+
+/** How a tablet's screen is arranged. It belongs to the device, so it is never part of a theme. */
+data class TabletOptions(
+    val navPlace: TabletNavPlace = TabletNavPlace.SIDE,
+    val sidebarStyle: SidebarStyle = SidebarStyle.PLAIN,
+    val sidebarWidth: Int = 232,
+    val sidebarOpen: Boolean = true,
+    val sidebarList: SidebarList = SidebarList.NONE,
+    val panel: SidePanel = SidePanel.NONE,
+    val panelWidth: Int = 340,
+    /** Tiles side by side in Library; 0 = as Library's own setting says, [AutomaticTiles] = as many as fit. */
+    val columnsPortrait: Int = 0,
+    val columnsLandscape: Int = 0,
+    /** An album's cover and buttons stay beside its songs. */
+    val albumSplit: Boolean = false,
+    /** Percent of the page the album's side takes. */
+    val splitWidth: Int = 38,
+    val playerBeside: PlayerBeside = PlayerBeside.LYRICS,
+    val playerCoverRight: Boolean = false,
+    val playerCover: ItemSize = ItemSize.NORMAL
+) {
+    /** The panel never leaves the page under [MinPage] dp: then it steps aside. */
+    fun panelFits(windowDp: Float, sidebarDp: Float): Boolean =
+        panel != SidePanel.NONE && windowDp >= MinWindow && windowDp - sidebarDp - panelWidth >= MinPage
+
+    /** The number to go by in [landscape] or upright, where Library's own setting says [library]. 0 = as many as fit. */
+    fun tiles(landscape: Boolean, library: LibraryOptions): Int {
+        val own = if (landscape) columnsLandscape else columnsPortrait
+        return if (own == 0) (if (landscape) library.columnsLandscape else library.columnsPortrait) else own.coerceAtLeast(0)
+    }
+
+    companion object {
+        /** Chosen on the tablet, so it stands even where Library's setting has a number for the phone. */
+        const val AutomaticTiles = -1
+        const val MinWindow = 840f
+        const val MinPage = 480f
+        const val FoldedSidebar = 88
+        val SidebarWidths = 200..320
+        val PanelWidths = 280..440
+        val SplitWidths = 30..50
+    }
+}
+
+/** A whole arrangement in one tap. Folding the sidebar by hand doesn't leave it. */
+enum class TabletDesk(val label: String, val description: String, val options: TabletOptions) {
+    CLASSIC("Classic", "Sidebar and page", TabletOptions()),
+    STUDIO("Studio", "Playlists, page and the queue", TabletOptions(
+        sidebarStyle = SidebarStyle.GLASS, sidebarList = SidebarList.PLAYLISTS, panel = SidePanel.QUEUE, albumSplit = true, playerBeside = PlayerBeside.QUEUE
+    )),
+    GALLERY("Gallery", "Covers wall to wall", TabletOptions(
+        navPlace = TabletNavPlace.BOTTOM, columnsPortrait = 4, columnsLandscape = 6, albumSplit = true, splitWidth = 46, playerCover = ItemSize.LARGE
+    )),
+    LISTENING("Listening", "The song and its lyrics stay out", TabletOptions(
+        sidebarOpen = false, panel = SidePanel.PLAYER, panelWidth = 400, playerCoverRight = true
+    ));
+
+    companion object {
+        fun of(options: TabletOptions): TabletDesk? = entries.firstOrNull { it.options.copy(sidebarOpen = options.sidebarOpen) == options }
+    }
+}
+
 /** Everything a page can be told about itself. Untouched, every page looks as Ondalune made it. */
 data class PageOptions(
     val nav: NavOptions = NavOptions(),
@@ -224,5 +314,6 @@ data class PageOptions(
     val library: LibraryOptions = LibraryOptions(),
     val album: AlbumPageOptions = AlbumPageOptions(),
     val artist: ArtistPageOptions = ArtistPageOptions(),
-    val actions: ActionOptions = ActionOptions()
+    val actions: ActionOptions = ActionOptions(),
+    val tablet: TabletOptions = TabletOptions()
 )

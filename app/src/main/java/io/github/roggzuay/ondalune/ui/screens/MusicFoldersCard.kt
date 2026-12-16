@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.data.model.countOf
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -112,7 +113,7 @@ fun MusicFoldersCard(state: MusicFolders, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().testTag("music_folders_card")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Music folders on this phone", style = MaterialTheme.typography.titleSmall)
+            Text("Music folders on this $deviceWord", style = MaterialTheme.typography.titleSmall)
             Text(
                 "Only the folders you add here join your library, and they play offline. " +
                     "Ringtones, recordings and other sounds elsewhere stay out. Formats: ${SupportedAudio.DESCRIPTION}.",
@@ -170,7 +171,7 @@ fun MusicFoldersCard(state: MusicFolders, modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
             title = { Text("Remove \"${folder.name}\"?") },
-            text = { Text("Its songs leave your library. The files stay on your phone.") },
+            text = { Text("Its songs leave your library. The files stay on your $deviceWord.") },
             confirmButton = { TextButton(onClick = { state.onRemove(folder); pendingRemove = null }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("Cancel") } }
         )

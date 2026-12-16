@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.playback
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.cast.CastGateway
 import io.github.roggzuay.ondalune.data.model.EqualizerPreset
 import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
@@ -79,7 +80,7 @@ class RoutedPlaybackEngine(
             return
         }
         if (current.isOnDevice) {
-            showBanner("Music on this phone can't be cast; it keeps playing here")
+            showBanner("Music on this $deviceWord can't be cast; it keeps playing here")
             return
         }
         showBanner("Playing on $name. The sound engine stays here.")
@@ -116,7 +117,7 @@ class RoutedPlaybackEngine(
             return
         }
         if (track.isOnDevice) {
-            showBanner("\"${track.title}\" is on this phone, so it can't be cast")
+            showBanner("\"${track.title}\" is on this $deviceWord, so it can't be cast")
             return
         }
         castingTrack = track

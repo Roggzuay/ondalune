@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.data.motion
 
+import io.github.roggzuay.ondalune.data.model.deviceWordCapital
 import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import kotlinx.coroutines.CancellationException
@@ -160,7 +161,7 @@ class MotionArtworkRepository(
         }
         if (c.sizeBytes > MotionArtworkValidator.MAX_BYTES) return null
         // Not written off: tried again once there is room.
-        if (cache.freeBytes() - c.sizeBytes.coerceAtLeast(0) < keepFreeBytes) throw IOException("Phone storage is low")
+        if (cache.freeBytes() - c.sizeBytes.coerceAtLeast(0) < keepFreeBytes) throw IOException("$deviceWordCapital storage is low")
         if (fillOnly && cache.sizeBytes() + c.sizeBytes.coerceAtLeast(0) > limitBytes()) throw OutOfRoom()
         val part = cache.partFile(identity.releaseKey)
         val file = downloads.withPermit { download(provider, c, part) } ?: return null

@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -43,6 +44,10 @@ import io.github.roggzuay.ondalune.data.model.AlbumPageOptions
 import io.github.roggzuay.ondalune.data.model.SubsonicAlbum
 import io.github.roggzuay.ondalune.data.model.TitlePlace
 import io.github.roggzuay.ondalune.ui.components.ExpressiveArtwork
+
+/** Whether the page reaches the edge of the screen at its start and end. The shell says so; a page alone always does. */
+internal data class PageEdges(val start: Boolean = true, val end: Boolean = true)
+internal val LocalPageEdges = compositionLocalOf { PageEdges() }
 
 /** A record sleeve on the wall: the cover big, its title under it. */
 @Composable
@@ -78,10 +83,9 @@ internal fun AlbumPosterHeader(album: SubsonicAlbum, page: AlbumPageOptions, onC
 internal fun AlbumBannerHeader(album: SubsonicAlbum, page: AlbumPageOptions, onCover: Boolean, coverHaze: HazeState, onPlay: () -> Unit, onShuffle: () -> Unit) {
     val centred = page.titlePlace == TitlePlace.CENTRE
     val ground = MaterialTheme.colorScheme.background
-    // Beside a navigation rail the cover has no screen edge to end at, so it melts away there too.
-    val beside = LocalConfiguration.current.screenWidthDp >= 640
-    // The fade is drawn by left and right, the rail is laid out by start and end.
-    val railOnRight = LocalStyleSpec.current.pages.nav.railOnRight != (LocalLayoutDirection.current == LayoutDirection.Rtl)
+    // Where the cover has no screen edge to end at (a navigation rail, a side panel, the album's own
+    // songs), it melts away there too.
+    val edges = pageEdgesLeftToRight()
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -105,7 +109,7 @@ internal fun AlbumBannerHeader(album: SubsonicAlbum, page: AlbumPageOptions, onC
                     // The page's own colour behind the bar's title and icons, so they read on any cover.
                     drawRect(Brush.verticalGradient(0f to ground.copy(alpha = 0.62f), 0.3f to ground.copy(alpha = 0.4f), 0.52f to Color.Transparent))
                     drawRect(Brush.verticalGradient(0.5f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-                    if (beside) meltBesideRail(railOnRight)
+                    meltAtInnerEdges(edges)
                 }
                 .hazeSource(coverHaze)
                 .testTag("album_banner_cover")
@@ -127,7 +131,7 @@ internal fun AlbumBannerHeader(album: SubsonicAlbum, page: AlbumPageOptions, onC
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawBehind {
                         drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.35f to ground.copy(alpha = 0.55f), 0.7f to ground.copy(alpha = 0.42f), 1f to Color.Transparent))
-                        if (beside) meltBesideRail(railOnRight)
+                        meltAtInnerEdges(edges)
                     }
             )
             Column(
@@ -144,11 +148,16 @@ internal fun AlbumBannerHeader(album: SubsonicAlbum, page: AlbumPageOptions, onC
     }
 }
 
-/** Fades what is drawn so far out towards the side the navigation rail stands on. */
-private fun DrawScope.meltBesideRail(onRight: Boolean) {
-    val from = if (onRight) size.width else 0f
-    val to = if (onRight) size.width - 72.dp.toPx() else 72.dp.toPx()
-    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = from, endX = to), blendMode = BlendMode.DstIn)
+/** [LocalPageEdges] with start as the left, for drawing, which knows only left and right. */
+@Composable
+internal fun pageEdgesLeftToRight(): PageEdges =
+    LocalPageEdges.current.let { if (LocalLayoutDirection.current == LayoutDirection.Rtl) PageEdges(it.end, it.start) else it }
+
+/** Fades what is drawn so far out towards each side where the page ends before the screen does. */
+internal fun DrawScope.meltAtInnerEdges(edges: PageEdges) {
+    val reach = 72.dp.toPx()
+    if (!edges.start) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = reach), blendMode = BlendMode.DstIn)
+    if (!edges.end) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - reach, endX = size.width), blendMode = BlendMode.DstIn)
 }
 
 /**

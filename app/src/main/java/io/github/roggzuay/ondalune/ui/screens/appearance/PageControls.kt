@@ -1,5 +1,7 @@
 package io.github.roggzuay.ondalune.ui.screens.appearance
 
+import io.github.roggzuay.ondalune.ui.components.isTabletDevice
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import io.github.roggzuay.ondalune.data.model.RowDetail
 import io.github.roggzuay.ondalune.data.model.StartPage
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.data.model.SwipeAction
+import io.github.roggzuay.ondalune.data.model.TabletOptions
 import io.github.roggzuay.ondalune.data.model.TapAction
 import io.github.roggzuay.ondalune.data.model.TitlePlace
 import io.github.roggzuay.ondalune.ui.screens.SettingsToggleRow
@@ -141,11 +144,37 @@ internal fun LibraryPageControls(editor: PageEditor) {
         "Artists, Playlists and Favourites also show here whenever the navigation bar leaves them out.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    val across = { n: Int -> if (n == 0) "Automatic" else "$n across" }
-    NumberSlider("Tiles, phone upright", library.columnsPortrait, 0..6, "library_columns_portrait", across) { set(library.copy(columnsPortrait = it)) }
-    NumberSlider("Tiles, phone sideways", library.columnsLandscape, 0..10, "library_columns_landscape", across) { set(library.copy(columnsLandscape = it)) }
+    TileSliders(editor, "library")
     ChoiceChips("Space between items", ItemSpacing.entries, library.spacing, "library_spacing") { set(library.copy(spacing = it)) }
-    ResetButton("Reset Library", library != LibraryOptions(), "reset_library") { set(LibraryOptions()) }
+    val tablet = isTabletDevice()
+    val desk = editor.pages.tablet
+    ResetButton("Reset Library", library != LibraryOptions() || (tablet && (desk.columnsPortrait != 0 || desk.columnsLandscape != 0)), "reset_library") {
+        editor.set { it.copy(library = LibraryOptions(), tablet = if (tablet) it.tablet.copy(columnsPortrait = 0, columnsLandscape = 0) else it.tablet) }
+    }
+}
+
+/**
+ * How many tiles stand side by side. A tablet has numbers of its own, so that a look shared with a
+ * phone suits both; until they are set it goes by the phone's.
+ */
+@Composable
+internal fun TileSliders(editor: PageEditor, tag: String) {
+    val library = editor.pages.library
+    val desk = editor.pages.tablet
+    val across = { n: Int -> if (n == 0) "Automatic" else "$n across" }
+    if (isTabletDevice()) {
+        // Automatic has to be said aloud where the phone has a number, or that would show through.
+        fun chosen(n: Int, phone: Int) = if (n == 0 && phone > 0) TabletOptions.AutomaticTiles else n
+        NumberSlider("Tiles, tablet upright", desk.tiles(false, library), 0..10, "${tag}_columns_portrait", across) { n ->
+            editor.set { it.copy(tablet = it.tablet.copy(columnsPortrait = chosen(n, it.library.columnsPortrait))) }
+        }
+        NumberSlider("Tiles, tablet sideways", desk.tiles(true, library), 0..14, "${tag}_columns_landscape", across) { n ->
+            editor.set { it.copy(tablet = it.tablet.copy(columnsLandscape = chosen(n, it.library.columnsLandscape))) }
+        }
+    } else {
+        NumberSlider("Tiles, phone upright", library.columnsPortrait, 0..6, "${tag}_columns_portrait", across) { n -> editor.set { it.copy(library = it.library.copy(columnsPortrait = n)) } }
+        NumberSlider("Tiles, phone sideways", library.columnsLandscape, 0..10, "${tag}_columns_landscape", across) { n -> editor.set { it.copy(library = it.library.copy(columnsLandscape = n)) } }
+    }
 }
 
 @Composable
@@ -166,7 +195,7 @@ internal fun SongRowControls(editor: PageEditor) {
         ChoiceChips("First detail", RowDetail.entries, lists.detail, "list_detail") { set(lists.copy(detail = it)) }
         ChoiceChips("Second detail", RowDetail.entries, lists.secondDetail, "list_second_detail") { set(lists.copy(secondDetail = it)) }
         SettingsToggleRow("File type", "FLAC 24/96k, MP3 320k and so on", editor.codecBadges, editor.setCodecBadges, "toggle_codec_badges")
-        SettingsToggleRow("On this phone mark", "A small sign on songs that play without a connection", lists.offlineBadge, { set(lists.copy(offlineBadge = it)) }, "toggle_offline_badge")
+        SettingsToggleRow("On this $deviceWord mark", "A small sign on songs that play without a connection", lists.offlineBadge, { set(lists.copy(offlineBadge = it)) }, "toggle_offline_badge")
     }
     ChoiceChips("Cover size", ItemSize.entries, lists.coverSize, "list_cover") { set(lists.copy(coverSize = it)) }
     SettingsToggleRow("Heart button", "Without it, a swipe or the ⋮ menu still does it", lists.heart, { set(lists.copy(heart = it)) }, "toggle_row_heart")

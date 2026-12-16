@@ -1,5 +1,7 @@
 package io.github.roggzuay.ondalune
 
+import android.content.res.Configuration
+import io.github.roggzuay.ondalune.data.model.nameDevice
 import android.app.Application
 import android.os.Build
 import coil.ImageLoader
@@ -15,9 +17,15 @@ class OndaluneApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        nameDevice(resources.configuration)
         // First, so a crash anywhere after it is kept for the next launch's report.
         io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.installCrashHandler(this)
         QuickPlayActivity.publishShortcuts(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        nameDevice(newConfig)
     }
 
     /**

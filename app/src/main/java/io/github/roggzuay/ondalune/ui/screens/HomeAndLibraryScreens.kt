@@ -2,6 +2,8 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.deviceIcon
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.ui.components.belowTopBar
 import io.github.roggzuay.ondalune.ui.components.underTopBar
 import io.github.roggzuay.ondalune.ui.components.LocalTopBarRoom
@@ -140,7 +142,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -163,6 +164,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import io.github.roggzuay.ondalune.ui.components.tabletDesk
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -1198,8 +1204,8 @@ fun TrackExpressiveRow(
                             )
                             if (!rows.offlineBadge) Unit else if (track.isOnDevice) {
                                 Icon(
-                                    imageVector = Icons.Filled.PhoneAndroid,
-                                    contentDescription = "On this phone",
+                                    imageVector = deviceIcon,
+                                    contentDescription = "On this $deviceWord",
                                     tint = ink,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -2103,7 +2109,11 @@ fun AlbumDetailSubScreen(
     val glassRim = if (onCover) glassRim() else null
     val glassButtonColor = if (onCover) Color.Transparent else scheme.surfaceContainerHighest
     val glassIconColor = if (onCover) scheme.onSurface else scheme.onSurfaceVariant
-    Box(Modifier.fillMaxSize()) {
+    val desk = tabletDesk()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // The album beside its songs, where both are wide enough to read.
+    val split = desk.albumSplit && isTabletWidth() && maxWidth >= 640.dp
+    val albumWidth = maxWidth * (desk.splitWidth / 100f)
     if (shell == null) BlurredCoverPage(
         seedHex = album.paletteSeedHex,
         accentHex = album.accentHex,
@@ -2114,111 +2124,113 @@ fun AlbumDetailSubScreen(
             .hazeSource(ownHaze)
             .testTag("album_page_backdrop")
     )
-    LazyColumn(
-        state = listState,
-        modifier = (if (banner) Modifier.underTopBar(topRoom).dissolveUnderBar(listState, topRoom) else Modifier)
-            .fillMaxSize()
-            .testTag("album_detail_subscreen"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (banner) 0.dp else 12.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        item {
-            val buttons = @Composable { modifier: Modifier -> Row(
-                modifier,
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val header = @Composable {
+        val buttons = @Composable { modifier: Modifier -> Row(
+            modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ExpressiveBounceIconButton(
+                onClick = onBack,
+                size = 46.dp,
+                containerColor = glassButtonColor,
+                contentColor = glassIconColor,
+                backdrop = glassButton,
+                border = glassRim,
+                modifier = Modifier.testTag("album_detail_back_button")
             ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            // The album's name is in the header just below; only back and download up here.
+            Spacer(modifier = Modifier.weight(1f))
+            if (LocalPageEditor.current != null) ExpressiveBounceIconButton(
+                onClick = { customizing = true },
+                size = 46.dp,
+                containerColor = glassButtonColor,
+                contentColor = glassIconColor,
+                backdrop = glassButton,
+                border = glassRim,
+                modifier = Modifier.testTag("album_customize_button")
+            ) { Icon(Icons.Filled.Tune, contentDescription = "Customize album pages") }
+            val downloadActions = LocalTrackActions.current
+            if (page.favouriteButton && downloadActions != null && tracks.isNotEmpty()) {
+                // An album is the songs on it: its heart is full once every one of them is a favourite.
+                val all = tracks.all { it.starred }
                 ExpressiveBounceIconButton(
-                    onClick = onBack,
+                    onClick = { downloadActions.setFavourite(tracks, !all) },
+                    active = all,
                     size = 46.dp,
                     containerColor = glassButtonColor,
-                    contentColor = glassIconColor,
+                    contentColor = if (all) scheme.primary else glassIconColor,
                     backdrop = glassButton,
                     border = glassRim,
-                    modifier = Modifier.testTag("album_detail_back_button")
+                    modifier = Modifier.testTag("album_favourite_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                // The album's name is in the header just below; only back and download up here.
-                Spacer(modifier = Modifier.weight(1f))
-                if (LocalPageEditor.current != null) ExpressiveBounceIconButton(
-                    onClick = { customizing = true },
-                    size = 46.dp,
-                    containerColor = glassButtonColor,
-                    contentColor = glassIconColor,
-                    backdrop = glassButton,
-                    border = glassRim,
-                    modifier = Modifier.testTag("album_customize_button")
-                ) { Icon(Icons.Filled.Tune, contentDescription = "Customize album pages") }
-                val downloadActions = LocalTrackActions.current
-                if (page.favouriteButton && downloadActions != null && tracks.isNotEmpty()) {
-                    // An album is the songs on it: its heart is full once every one of them is a favourite.
-                    val all = tracks.all { it.starred }
-                    ExpressiveBounceIconButton(
-                        onClick = { downloadActions.setFavourite(tracks, !all) },
-                        active = all,
-                        size = 46.dp,
-                        containerColor = glassButtonColor,
-                        contentColor = if (all) scheme.primary else glassIconColor,
-                        backdrop = glassButton,
-                        border = glassRim,
-                        modifier = Modifier.testTag("album_favourite_button")
-                    ) {
-                        FavouriteHeartIcon(
-                            starred = all,
-                            contentDescription = if (all) "Remove every song from favourites" else "Favourite every song",
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                val downloads = LocalDownloads.current
-                // The album's songs as one download: the cloud becomes a spinner, then a ring that
-                // fills song by song, then the done cloud.
-                // Songs already on the phone (its own music) have nothing to download.
-                val remoteTracks = remember(tracks) { tracks.filter { it.canDownload } }
-                val albumDownload = remember(remoteTracks, downloads) { downloadStatusOf(remoteTracks.map { downloads[it.id] }) }
-                if (remoteTracks.isNotEmpty()) DownloadButton(
-                    status = albumDownload,
-                    // Every album page downloads, wherever it was opened from.
-                    onDownload = { onDownloadAlbum?.invoke() ?: downloadActions?.download(remoteTracks) },
-                    onCancel = { downloadActions?.cancelDownloads(remoteTracks) },
-                    onResume = { downloadActions?.resumeDownloads(remoteTracks) },
-                    onRemove = { downloadActions?.removeDownloads(remoteTracks) },
-                    iconSize = 24.dp
-                ) { onClick, content ->
-                    ExpressiveBounceIconButton(
-                        onClick = onClick,
-                        size = 46.dp,
-                        containerColor = glassButtonColor,
-                        contentColor = glassIconColor,
-                        backdrop = glassButton,
-                        border = glassRim,
-                        modifier = Modifier.testTag("album_detail_download_button")
-                    ) { content() }
-                }
-            } }
-            if (banner) Box(Modifier.padding(bottom = 12.dp)) {
-                AlbumBannerHeader(album, page, onCover, bannerHaze, onPlayAll, onShuffleAll)
-                buttons(Modifier.belowTopBar(topRoom).padding(top = 8.dp))
-            } else Column {
-            buttons(Modifier)
-            Box(Modifier.padding(top = 12.dp, bottom = 12.dp)) {
-                when (page.header) {
-                    AlbumHeader.CARD -> FeaturedAlbumHeroCard(
-                        album = album,
-                        featured = false,
-                        onOpenAlbum = {},
-                        onPlayAlbum = onPlayAll,
-                        onShuffleAlbum = onShuffleAll,
-                        glass = if (onCover) haze else null,
-                        page = page
+                    FavouriteHeartIcon(
+                        starred = all,
+                        contentDescription = if (all) "Remove every song from favourites" else "Favourite every song",
+                        modifier = Modifier.size(22.dp)
                     )
-                    AlbumHeader.POSTER -> AlbumPosterHeader(album, page, onCover, onPlayAll, onShuffleAll)
-                    AlbumHeader.BANNER -> Unit
                 }
             }
+            val downloads = LocalDownloads.current
+            // The album's songs as one download: the cloud becomes a spinner, then a ring that
+            // fills song by song, then the done cloud.
+            // Songs already on the phone (its own music) have nothing to download.
+            val remoteTracks = remember(tracks) { tracks.filter { it.canDownload } }
+            val albumDownload = remember(remoteTracks, downloads) { downloadStatusOf(remoteTracks.map { downloads[it.id] }) }
+            if (remoteTracks.isNotEmpty()) DownloadButton(
+                status = albumDownload,
+                // Every album page downloads, wherever it was opened from.
+                onDownload = { onDownloadAlbum?.invoke() ?: downloadActions?.download(remoteTracks) },
+                onCancel = { downloadActions?.cancelDownloads(remoteTracks) },
+                onResume = { downloadActions?.resumeDownloads(remoteTracks) },
+                onRemove = { downloadActions?.removeDownloads(remoteTracks) },
+                iconSize = 24.dp
+            ) { onClick, content ->
+                ExpressiveBounceIconButton(
+                    onClick = onClick,
+                    size = 46.dp,
+                    containerColor = glassButtonColor,
+                    contentColor = glassIconColor,
+                    backdrop = glassButton,
+                    border = glassRim,
+                    modifier = Modifier.testTag("album_detail_download_button")
+                ) { content() }
+            }
+        } }
+        if (banner) Box(Modifier.padding(bottom = 12.dp)) {
+            AlbumBannerHeader(album, page, onCover, bannerHaze, onPlayAll, onShuffleAll)
+            buttons(Modifier.belowTopBar(topRoom).padding(top = 8.dp))
+        } else Column {
+        buttons(Modifier)
+        Box(Modifier.padding(top = 12.dp, bottom = 12.dp)) {
+            when (page.header) {
+                // In a column of its own there is no room for words beside the cover.
+                AlbumHeader.CARD -> if (split) AlbumPosterHeader(album, page, onCover, onPlayAll, onShuffleAll) else FeaturedAlbumHeroCard(
+                    album = album,
+                    featured = false,
+                    onOpenAlbum = {},
+                    onPlayAlbum = onPlayAll,
+                    onShuffleAlbum = onShuffleAll,
+                    glass = if (onCover) haze else null,
+                    page = page
+                )
+                AlbumHeader.POSTER -> AlbumPosterHeader(album, page, onCover, onPlayAll, onShuffleAll)
+                AlbumHeader.BANNER -> Unit
             }
         }
+        }
+    }
+    val songs = @Composable { area: Modifier -> LazyColumn(
+        state = listState,
+        modifier = (if (banner && !split) Modifier.underTopBar(topRoom).dissolveUnderBar(listState, topRoom) else Modifier)
+            .then(area)
+            .testTag("album_detail_subscreen"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (banner && !split) 0.dp else 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (!split) item { header() }
 
         items(tracks, key = { it.id }) { track ->
             TrackExpressiveRow(
@@ -2239,7 +2251,18 @@ fun AlbumDetailSubScreen(
         }
 
         item { Spacer(modifier = Modifier.height(150.dp)) }
-    }
+    } }
+    if (split) Row(Modifier.fillMaxSize()) {
+        Column(
+            (if (banner) Modifier.underTopBar(topRoom) else Modifier)
+                .width(albumWidth)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = if (banner) 0.dp else 12.dp, bottom = 150.dp)
+                .testTag("album_side")
+        ) { CompositionLocalProvider(LocalPageEdges provides LocalPageEdges.current.copy(end = false)) { header() } }
+        songs(Modifier.weight(1f).fillMaxHeight())
+    } else songs(Modifier.fillMaxSize())
     }
     if (customizing) CustomizePageSheet(CustomPage.ALBUM) { customizing = false }
 }

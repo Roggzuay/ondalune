@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -97,15 +98,15 @@ fun AudioDetailsSheet(quality: AudioQuality, spatialAudio: Boolean?, dolbyDecode
                     "" to when (spatialAudio) {
                         true -> "On: Android is spatialising Ondalune's audio"
                         false -> "Off for Ondalune's audio"
-                        null -> "Not available on this phone or output"
+                        null -> "Not available on this $deviceWord or output"
                     }
                 )
             )
             Section(
                 "Dolby",
                 listOf(
-                    "" to if (dolbyDecoders.isEmpty()) "No Dolby decoders on this phone" else "This phone can decode ${dolbyDecoders.joinToString(", ")}",
-                    "" to "The phone's own sound effects (such as Dolby Atmos in the phone's settings) may still apply to Ondalune's output"
+                    "" to if (dolbyDecoders.isEmpty()) "No Dolby decoders on this $deviceWord" else "This $deviceWord can decode ${dolbyDecoders.joinToString(", ")}",
+                    "" to "The $deviceWord's own sound effects (such as Dolby Atmos in the $deviceWord's settings) may still apply to Ondalune's output"
                 )
             )
             Spacer(Modifier.height(16.dp))
