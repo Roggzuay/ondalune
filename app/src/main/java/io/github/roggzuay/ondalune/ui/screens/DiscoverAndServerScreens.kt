@@ -2,6 +2,8 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.isTabletDevice
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
 import io.github.roggzuay.ondalune.ui.components.tileColumns
 import androidx.compose.animation.core.Animatable
@@ -218,52 +220,52 @@ import androidx.compose.ui.platform.LocalUriHandler
  */
 enum class SettingsExpandableSection(
     val title: String,
-    val subtitle: String,
+    private val about: String,
     val icon: ImageVector
 ) {
     APP_ICON(
         title = "App icon",
-        subtitle = "Colours, shapes and themed icons",
+        about = "Colours, shapes and themed icons",
         icon = Icons.Filled.Apps
     ),
     EQ_BITRATE(
         title = "Sound & streaming",
-        subtitle = "Equalizer, quality, downloads & cache",
+        about = "Equalizer, quality, downloads & cache",
         icon = Icons.Filled.Equalizer
     ),
     APPEARANCE_THEME(
         title = "Appearance",
-        subtitle = "Colours, shapes, fonts, lists, player background, motion, haptics",
+        about = "Colours, shapes, fonts, lists, player background, motion, haptics",
         icon = Icons.Filled.Palette
     ),
     PLAYBACK_DSP(
         title = "Playback",
-        subtitle = "Speed & pitch, shuffle, autoplay, song analysis, refresh rate",
+        about = "Speed & pitch, shuffle, autoplay, song analysis, refresh rate",
         icon = Icons.Filled.Tune
     ),
     LYRICS(
         title = "Lyrics",
-        subtitle = "Find lyrics online, change a song's lyrics",
+        about = "Find lyrics online, change a song's lyrics",
         icon = Icons.Filled.Lyrics
     ),
     MOTION_ARTWORK(
         title = "Motion artwork",
-        subtitle = "Moving covers in the player, when they're looked up, storage",
+        about = "Moving covers in the player, when they're looked up, storage",
         icon = Icons.Filled.Animation
     ),
     WIDGET_NOTIFICATION(
         title = "Widget & notification",
-        subtitle = "Home screen widget and media controls",
+        about = "Home screen widget and media controls",
         icon = Icons.Filled.Widgets
     ),
     SOUND_PROFILES(
         title = "Sound Profiles",
-        subtitle = "Songs you have saved a sound for, and whether they come on by themselves",
+        about = "Songs you have saved a sound for, and whether they come on by themselves",
         icon = Icons.Filled.GraphicEq
     ),
     BACKUP(
         title = "Backup",
-        subtitle = "Save how Ondalune is set up, and put it back",
+        about = "Save how Ondalune is set up, and put it back",
         icon = Icons.Filled.Backup
     ),
 
@@ -275,9 +277,11 @@ enum class SettingsExpandableSection(
      */
     SERVER_HUB(
         title = "Music sources",
-        subtitle = "Servers, music on this phone, library sync",
+        about = "Servers, music on this phone, library sync",
         icon = Icons.Filled.Dns
-    )
+    );
+
+    val subtitle: String get() = about.replace("phone", deviceWord)
 }
 
 
@@ -959,7 +963,7 @@ fun SettingsCustomizationScreen(
                     )
                     if (customSaveAhead) CustomAmountDialog(
                         title = "Save next songs",
-                        explanation = "Up to this many of the songs coming up are saved on the phone. " +
+                        explanation = "Up to this many of the songs coming up are saved on the $deviceWord. " +
                             "It's a most, not a target: only songs actually in the queue are saved.",
                         unit = "songs",
                         initial = settings.readAheadTrackBuffer,
@@ -982,7 +986,7 @@ fun SettingsCustomizationScreen(
                                 text = {
                                     Text(
                                         "$count ${if (count == 1) "song" else "songs"} (${offlineStorageSummary.formattedOfflineSize}) " +
-                                            "will be removed from this phone. They stay on your server, and you can download them again."
+                                            "will be removed from this $deviceWord. They stay on your server, and you can download them again."
                                     )
                                 },
                                 confirmButton = {
@@ -1318,8 +1322,8 @@ fun SettingsCustomizationScreen(
                     )
 
                     SettingsToggleRow(
-                        title = "Play Dolby audio with the phone's Dolby engine",
-                        subtitle = "Used only when the phone and its current output support it. EQ, effects and speed don't apply to those songs. Dolby songs stream as the original file, even on mobile data",
+                        title = "Play Dolby audio with the $deviceWord's Dolby engine",
+                        subtitle = "Used only when the $deviceWord and its current output support it. EQ, effects and speed don't apply to those songs. Dolby songs stream as the original file, even on mobile data",
                         checked = settings.dolbyPassthrough,
                         onCheckedChange = onSetDolbyPassthrough,
                         testTag = "toggle_dolby_passthrough"
@@ -1335,7 +1339,7 @@ fun SettingsCustomizationScreen(
 
                     SettingsToggleRow(
                         title = "Song analysis",
-                        subtitle = "Off unless you turn it on. Reads up to 45 seconds of each song stored on this phone (downloads and your own music), on the phone, to estimate tempo and energy for mood mixes and smoother autoplay. Nothing is uploaded, and turning it off deletes the results.",
+                        subtitle = "Off unless you turn it on. Reads up to 45 seconds of each song stored on this $deviceWord (downloads and your own music), on the $deviceWord, to estimate tempo and energy for mood mixes and smoother autoplay. Nothing is uploaded, and turning it off deletes the results.",
                         checked = settings.songAnalysis,
                         onCheckedChange = onSetSongAnalysis,
                         testTag = "toggle_song_analysis"
@@ -1477,7 +1481,7 @@ fun SettingsCustomizationScreen(
                             "Tap the label under the lyrics (for example \"Your server · Line synced\") to search LRCLIB, preview a version and use it, go back to your server's lyrics, or undo."
                         )
                         Text(
-                            text = "Lyrics you pick are kept on this phone; your server's files aren't changed. Typing your own words or timings isn't available yet.",
+                            text = "Lyrics you pick are kept on this $deviceWord; your server's files aren't changed. Typing your own words or timings isn't available yet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2089,7 +2093,8 @@ private fun ExpandableSettingsSectionCard(
                     text = section.subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    // The list beside an open category is narrow, and has the height for two.
+                    maxLines = if (page.selected != null && isTabletDevice()) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -3394,8 +3399,8 @@ private fun CastSettingsCard(enabled: Boolean, onSetEnabled: (Boolean) -> Unit) 
             )
             Text(
                 text = "A device plays the song from your server itself, so the speed, pitch, " +
-                    "reverb and equalizer stay on this phone while it does. Music stored on this " +
-                    "phone cannot be cast at all.",
+                    "reverb and equalizer stay on this $deviceWord while it does. Music stored on this " +
+                    "$deviceWord cannot be cast at all.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -3794,7 +3799,7 @@ private fun MoodMixesPanel(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Get mood mixes", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Turn on song analysis to sort the songs on this phone into upbeat and calm. It runs on this phone, and nothing is uploaded.",
+                            "Turn on song analysis to sort the songs on this $deviceWord into upbeat and calm. It runs on this $deviceWord, and nothing is uploaded.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3802,7 +3807,7 @@ private fun MoodMixesPanel(
                 }
             }
             moodMixes.isEmpty() -> Text(
-                "Mood mixes appear once enough songs on this phone are analysed. Downloading more songs, or adding the phone's own music, gets them sooner.",
+                "Mood mixes appear once enough songs on this $deviceWord are analysed. Downloading more songs, or adding the $deviceWord's own music, gets them sooner.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -4705,7 +4710,7 @@ private fun MotionArtworkSettingsBody(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(
-            text = "The player shows an album's moving cover when it has one: an animated WebP or GIF set as the album cover on your server, or a cover.mp4, cover.webm, animated cover.webp or cover.gif next to the songs in a music folder on this phone. Hold the cover in the player to see where it came from.",
+            text = "The player shows an album's moving cover when it has one: an animated WebP or GIF set as the album cover on your server, or a cover.mp4, cover.webm, animated cover.webp or cover.gif next to the songs in a music folder on this $deviceWord. Hold the cover in the player to see where it came from.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -4734,7 +4739,7 @@ private fun MotionArtworkSettingsBody(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             SettingsToggleRow(
                 title = "Look for moving artwork",
-                subtitle = "Checks your server's album covers by itself. Off: only artwork already saved, or kept in a music folder on this phone",
+                subtitle = "Checks your server's album covers by itself. Off: only artwork already saved, or kept in a music folder on this $deviceWord",
                 checked = motion.autoRetrieve,
                 onCheckedChange = { on -> onSet { it.copy(autoRetrieve = on) } },
                 testTag = "toggle_motion_auto_retrieve"

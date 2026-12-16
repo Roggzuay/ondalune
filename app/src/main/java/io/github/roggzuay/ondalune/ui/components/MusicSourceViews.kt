@@ -1,5 +1,7 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import androidx.compose.material.icons.filled.TabletAndroid
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -53,10 +55,13 @@ data class TrackSourceInfo(val name: String, val kind: SourceType)
 
 val LocalTrackSources = staticCompositionLocalOf<Map<Long, TrackSourceInfo>> { emptyMap() }
 
+/** The device the app runs on: its own music, and what is saved on it. */
+internal val deviceIcon: ImageVector get() = if (deviceWord == "tablet") Icons.Filled.TabletAndroid else Icons.Filled.PhoneAndroid
+
 private val SourceType.sourceIcon: ImageVector
     get() = when (this) {
         SourceType.YOUTUBE_MUSIC -> Icons.Filled.SmartDisplay
-        SourceType.LOCAL -> Icons.Filled.PhoneAndroid
+        SourceType.LOCAL -> deviceIcon
         else -> Icons.Filled.Dns
     }
 
@@ -64,7 +69,7 @@ private val SourceType.sourceIcon: ImageVector
 fun TrackSourceIndicator(track: SubsonicTrack, modifier: Modifier = Modifier, iconOnly: Boolean = false) {
     val source = LocalTrackSources.current[track.serverId]
         ?: when {
-            track.isOnDevice -> TrackSourceInfo("This phone", SourceType.LOCAL)
+            track.isOnDevice -> TrackSourceInfo("This $deviceWord", SourceType.LOCAL)
             track.isFromYouTube -> TrackSourceInfo("YouTube Music", SourceType.YOUTUBE_MUSIC)
             else -> return
         }

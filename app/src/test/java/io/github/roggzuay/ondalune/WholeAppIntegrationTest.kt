@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune
 
+import io.github.roggzuay.ondalune.ui.components.releaseNumber
 import io.github.roggzuay.ondalune.data.model.NavigationLayout
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
@@ -28,6 +29,7 @@ import io.github.roggzuay.ondalune.data.model.DockStyle
 import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
 import io.github.roggzuay.ondalune.data.model.SubsonicServerConfig
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
+import io.github.roggzuay.ondalune.ui.components.majorMinor
 import io.github.roggzuay.ondalune.ui.components.releaseIntroPages
 import io.github.roggzuay.ondalune.ui.screens.OndaluneLaunchIntroTracker
 import io.github.roggzuay.ondalune.ui.viewmodel.OndaluneViewModel
@@ -57,80 +59,7 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-night-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class WholeAppIntegrationTest {
-    @get:Rule val compose = createEmptyComposeRule()
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val prefs = context.getSharedPreferences("ondalune_prefs", Context.MODE_PRIVATE)
-    private lateinit var scenario: ActivityScenario<MainActivity>
-
-    private fun song(n: Int, album: Int, cover: String) = SubsonicTrack(
-        id = "song-$n", serverId = 5, title = "Song $n", artist = "The Colours", artistId = "colours",
-        album = "Album $album", albumId = "album-$album", durationSec = 200, bitRate = 900, suffix = "FLAC", trackNumber = n,
-        coverArtUrl = TestCovers.url(cover), artistImageUrl = TestCovers.url("2F6BB0")
-    )
-    private val songs = listOf(song(1, 1, "B03A2E"), song(2, 2, "1E8449"), song(3, 3, "B7950B"), song(4, 4, "6C3483"), song(5, 1, "B03A2E"))
-
-    @Before fun open() {
-        TestCovers.install(context)
-        val dao = OndaluneDatabase.getInstance(context).dao()
-        runBlocking {
-            dao.insertServer(SubsonicServerConfig(id = 5, name = "Colours", baseUrl = "https://example.invalid", username = "", passwordOrToken = "", isDemoServer = true, isActive = true))
-            dao.setActiveServer(5)
-            dao.insertTracks(songs)
-        }
-        prefs.edit().clear().putBoolean("onboarding_completed", true).putBoolean("intro_home_learns_seen", true)
-            .putBoolean("intro_lyric_search_seen", true).putBoolean("cfg_initialized", true).putBoolean("cfg_seen_dock_intro", true).commit()
-        OndaluneLaunchIntroTracker.markCompleted()
-        launch()
-        await("top_bar_search_button")
-        repeat(200) { if (player { tracks.value.size } != songs.size) pass(100) }
-        assertEquals(songs.size, player { tracks.value.size })
-    }
-
-    private fun launch() {
-        // The factory keeps the first Application it is given. Every test here is a new one.
-        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance").apply { isAccessible = true }.set(null, null)
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.mainClock.autoAdvance = false
-    }
-
-    @After fun close() {
-        player { audioEngine.pausePlayback() }
-        scenario.close()
-        TestCovers.uninstall()
-    }
-
-    /** Lets the app run for [ms] of its own time, and its background work catch up. */
-    private fun pass(ms: Long) {
-        var left = ms
-        while (left > 0) {
-            compose.mainClock.advanceTimeBy(50)
-            Thread.sleep(4)
-            ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS)
-            left -= 50
-        }
-    }
-    /** Time for the covers on screen to load and fade in. A fade starts when it is first drawn, so it is drawn. */
-    private fun covers() = repeat(4) { pass(500); compose.onRoot().captureToImage() }
-    private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes(false).isNotEmpty()
-    private fun await(tag: String) {
-        repeat(150) { if (shown(tag)) return; pass(100) }
-        throw AssertionError("$tag never came")
-    }
-    private fun <T> player(use: OndaluneViewModel.() -> T): T {
-        var result: Result<T>? = null
-        scenario.onActivity { result = runCatching { ViewModelProvider(it)[PlayerLease::class.java].player.use() } }
-        return result!!.getOrThrow()
-    }
-    private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-    private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performClick(); pass(1200) }
-    private fun picture(name: String): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap().also { bitmap ->
-        System.getenv("ONDALUNE_SHOTS")?.let { folder ->
-            File(folder, "$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
-    private fun dp(value: Int) = value * context.resources.displayMetrics.density
-
+class WholeAppIntegrationTest : WholeAppFixture() {
     @Test fun anAlbumBannerStandsUnderTheStatusBarWithTheButtonsOnIt() {
         player { settings.setPages { it.copy(album = it.album.with(AlbumHeader.BANNER)) }; openAlbumDetail("album-1") }
         await("album_banner_cover"); covers()
@@ -244,7 +173,7 @@ class WholeAppIntegrationTest {
     private fun strongest(pixel: Int) = listOf("red" to android.graphics.Color.red(pixel), "green" to android.graphics.Color.green(pixel), "blue" to android.graphics.Color.blue(pixel)).maxBy { it.second }.first
 
     @Test fun theGuideOpensAgainFromSettingsAndEachPageHasItsSteps() {
-        val pages = releaseIntroPages("2.5")!!
+        val pages = releaseIntroPages(majorMinor(BuildConfig.VERSION_NAME))!!
         player { updates.showWhatsNew() }
         await("release_intro")
         pages.forEachIndexed { i, page ->
@@ -254,7 +183,7 @@ class WholeAppIntegrationTest {
             tap("release_intro_continue")
         }
         assertFalse(shown("release_intro"))
-        assertEquals("2.5", prefs.getString("whats_new_seen", null))
+        assertEquals(releaseNumber(BuildConfig.VERSION_NAME), prefs.getString("whats_new_seen", null))
         player { updates.showWhatsNew() }
         await("release_intro_page_0")
         tap("release_intro_skip")

@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -78,7 +79,7 @@ fun HomeIntro(
         IntroPage("A Home that learns", "Mixes and autoplay follow how you actually listen."),
         IntroPage(
             "Mixes from your library",
-            "Your favourite genres, the artist you play most, your hearted songs, new arrivals and old favourites you haven't heard lately. Made on this phone from your own library, and fresh every day."
+            "Your favourite genres, the artist you play most, your hearted songs, new arrivals and old favourites you haven't heard lately. Made on this $deviceWord from your own library, and fresh every day."
         ),
         IntroPage(
             "Smarter autoplay",
@@ -86,7 +87,7 @@ fun HomeIntro(
         ),
         IntroPage(
             "Optional song analysis",
-            "Let Ondalune listen to a short part of each song stored on this phone, on the phone itself, to tell calm songs from lively ones for mood mixes and autoplay. It stays off until you choose, nothing is uploaded, and turning it off deletes what it learned."
+            "Let Ondalune listen to a short part of each song stored on this $deviceWord, on the $deviceWord itself, to tell calm songs from lively ones for mood mixes and autoplay. It stays off until you choose, nothing is uploaded, and turning it off deletes what it learned."
         )
     )
     var page by rememberSaveable { mutableIntStateOf(0) }
@@ -147,7 +148,7 @@ fun HomeIntro(
                     )
                     if (index >= 2) {
                         val (label, checked, onChange) = if (index == 2) Triple("Autoplay similar songs", autoplay, onAutoplayChange)
-                        else Triple("Analyse songs on this phone", songAnalysis, onSongAnalysisChange)
+                        else Triple("Analyse songs on this $deviceWord", songAnalysis, onSongAnalysisChange)
                         Spacer(Modifier.height(24.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

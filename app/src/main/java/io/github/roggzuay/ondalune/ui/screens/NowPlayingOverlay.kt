@@ -2,6 +2,8 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.isTabletDevice
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.expandHorizontally
 import io.github.roggzuay.ondalune.data.model.countOf
@@ -118,6 +120,9 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.Composable
+import io.github.roggzuay.ondalune.data.model.PlayerBeside
+import io.github.roggzuay.ondalune.ui.components.tabletDesk
+import io.github.roggzuay.ondalune.ui.theme.LocalReducedMotion
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.PlainTooltip
@@ -674,6 +679,8 @@ fun NowPlayingStudioOverlay(
             // spread over a tablet came out soft and split the screen in two).
             val tablet = minOf(availWidth, availHeight) >= 600.dp
             val lyricsBeside = tablet && availWidth > availHeight
+            val desk = tabletDesk()
+            val queueBeside = desk.playerBeside == PlayerBeside.QUEUE
             val sidePadding = if (availWidth < 380.dp) 16.dp else 22.dp
             val insets = WindowInsets.safeDrawing.asPaddingValues()
             // The controls' height and where their title row ends inside them, in pixels. Both are
@@ -903,27 +910,41 @@ fun NowPlayingStudioOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(56.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(
-                                    Modifier.width(minOf(availWidth * 0.42f, 520.dp)).fillMaxHeight(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    cover(Modifier.weight(1f).fillMaxWidth())
-                                    Spacer(Modifier.height(12.dp))
-                                    controls(Modifier.fillMaxWidth())
+                                val coverSide = @Composable {
+                                    Column(
+                                        Modifier
+                                            .width(minOf(availWidth * (0.42f * desk.playerCover.factor).coerceAtMost(0.52f), 520.dp * desk.playerCover.factor))
+                                            .fillMaxHeight()
+                                            .testTag("tablet_cover_side"),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        cover(Modifier.weight(1f).fillMaxWidth())
+                                        Spacer(Modifier.height(12.dp))
+                                        controls(Modifier.fillMaxWidth())
+                                    }
                                 }
+                                if (!desk.playerCoverRight) coverSide()
                                 AnimatedVisibility(
-                                    visible = lyricsOpen,
+                                    visible = lyricsOpen || queueBeside,
                                     enter = fadeIn(tween(320)) + expandHorizontally(tween(320)),
                                     exit = fadeOut(tween(200)) + shrinkHorizontally(tween(320)),
                                     modifier = Modifier.weight(1f, fill = false)
                                 ) {
-                                    lyricsSlot(Modifier.fillMaxSize())
+                                    // The lyrics take the queue's place while they are open.
+                                    if (lyricsOpen || !queueBeside) lyricsSlot(Modifier.fillMaxSize())
+                                    else UpNextList(
+                                        queue, track.id, isPlaying, shuffleMode, smartShuffleProfile,
+                                        onSelectTrack = { onPlayQueueTrack(it) }, onRemoveTrack = onRemoveQueueTrack, onMoveTrack = onMoveQueueTrack,
+                                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sheet.contentAlpha }.testTag("player_queue_beside"),
+                                        follow = true
+                                    )
                                 }
+                                if (desk.playerCoverRight) coverSide()
                             }
                         } else {
                             // Portrait: the phone's order, at a width the picture can hold.
                             Column(
-                                Modifier.weight(1f).widthIn(max = 580.dp).fillMaxWidth(),
+                                Modifier.weight(1f).widthIn(max = 580.dp * desk.playerCover.factor).fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1609,7 +1630,7 @@ private fun CastingStrip(state: io.github.roggzuay.ondalune.cast.CastState) {
                     maxLines = 1
                 )
                 if (state.connected) Text(
-                    text = "Speed, pitch, reverb and the equalizer stay on this phone",
+                    text = "Speed, pitch, reverb and the equalizer stay on this $deviceWord",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     maxLines = 1,
@@ -1899,7 +1920,7 @@ private val bareExit = shrinkVertically(tween(420, easing = FastOutSlowInEasing)
 
 /** The seek bar with the audio quality between the two times. Only this follows the position. */
 @Composable
-private fun PlayerProgress(
+internal fun PlayerProgress(
     positionMs: () -> Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -2092,139 +2113,175 @@ private fun UpNextPartialBottomSheet(
                 }
             }
 
-            // Open at the playing track: what's above it has already played.
-            val queueListState = rememberLazyListState(
-                initialFirstVisibleItemIndex = queue.indexOfFirst { it.id == currentTrackId }.coerceAtLeast(0) +
-                    if (shuffleMode != ShuffleMode.OFF) 1 else 0
+            UpNextList(
+                queue, currentTrackId, isPlaying, shuffleMode, smartShuffleProfile,
+                onSelectTrack, onRemoveTrack, onMoveTrack, Modifier.fillMaxSize()
             )
-            LazyColumn(
-                state = queueListState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (shuffleMode != ShuffleMode.OFF) {
-                    item {
-                        Surface(
-                            shape = cornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = if (shuffleMode == ShuffleMode.SMART) {
-                                    "Smart Shuffle (${smartShuffleProfile.label}) • ${smartShuffleProfile.description}"
-                                } else {
-                                    "Standard Shuffle • Uniform random order"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
+        }
+    }
+}
 
-                itemsIndexed(queue, key = { idx, t -> "${t.id}_$idx" }) { index, item ->
-                    val isCurrent = item.id == currentTrackId
-                    SpringPressableSurface(
-                        onClick = { onSelectTrack(item) },
-                        color = if (isCurrent) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+/** The queue itself: in its sheet, and beside the page or the cover on a tablet. */
+@Composable
+internal fun UpNextList(
+    queue: List<SubsonicTrack>,
+    currentTrackId: String,
+    isPlaying: Boolean,
+    shuffleMode: ShuffleMode,
+    smartShuffleProfile: SmartShuffleProfile,
+    onSelectTrack: (SubsonicTrack) -> Unit,
+    onRemoveTrack: (String) -> Unit,
+    onMoveTrack: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
+    /** A narrow column: no numbers or arrows, so the titles can be read. */
+    compact: Boolean = false,
+    /** It stays out while songs change, so it keeps the playing one in sight. */
+    follow: Boolean = false
+) {
+    // The playing row's ink where the queue stays out, and is read from further away.
+    val playingInk = MaterialTheme.colorScheme.onPrimaryContainer.takeIf { isTabletDevice() }
+    // Open at the playing track: what's above it has already played.
+    val queueListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = queue.indexOfFirst { it.id == currentTrackId }.coerceAtLeast(0) +
+            if (shuffleMode != ShuffleMode.OFF) 1 else 0
+    )
+    if (follow) {
+        val reduced = LocalReducedMotion.current
+        LaunchedEffect(currentTrackId, queue.size) {
+            val at = queue.indexOfFirst { it.id == currentTrackId }
+            if (at < 0 || queueListState.isScrollInProgress) return@LaunchedEffect
+            val row = at + if (shuffleMode != ShuffleMode.OFF) 1 else 0
+            if (reduced) queueListState.scrollToItem(row) else queueListState.animateScrollToItem(row)
+        }
+    }
+    LazyColumn(
+        state = queueListState,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+    ) {
+        if (shuffleMode != ShuffleMode.OFF) {
+            item {
+                Surface(
+                    shape = cornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (shuffleMode == ShuffleMode.SMART) {
+                            "Smart Shuffle (${smartShuffleProfile.label}) • ${smartShuffleProfile.description}"
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainer
+                            "Standard Shuffle • Uniform random order"
                         },
-                        cornerRadius = 20.dp
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        itemsIndexed(queue, key = { idx, t -> "${t.id}_$idx" }) { index, item ->
+            val isCurrent = item.id == currentTrackId
+            SpringPressableSurface(
+                onClick = { onSelectTrack(item) },
+                color = if (isCurrent) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+                cornerRadius = 20.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!compact) {
+                        Text(
+                            text = "%02d".format(index + 1),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isCurrent) playingInk ?: MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    ExpressiveArtwork(
+                        seedHex = item.paletteSeedHex,
+                        accentHex = item.accentHex,
+                        artStyleIndex = item.artStyleIndex,
+                        coverArtUrl = item.coverArtUrl,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = playingInk.takeIf { isCurrent } ?: MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${item.artist} • ${item.playCount} plays",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = playingInk.takeIf { isCurrent } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isCurrent) {
+                        AnimatedAudioBarsIndicator(isPlaying = isPlaying, color = playingInk ?: MaterialTheme.colorScheme.primary)
+                    } else {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = "%02d".format(index + 1),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            ExpressiveArtwork(
-                                seedHex = item.paletteSeedHex,
-                                accentHex = item.accentHex,
-                                artStyleIndex = item.artStyleIndex,
-                                coverArtUrl = item.coverArtUrl,
-                                modifier = Modifier.size(44.dp)
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${item.artist} • ${item.playCount} plays",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isCurrent) {
-                                AnimatedAudioBarsIndicator(isPlaying = isPlaying)
-                            } else {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            if (index > 0 && !compact) {
+                                ExpressiveBounceIconButton(
+                                    onClick = { onMoveTrack(index, index - 1) },
+                                    size = 34.dp,
+                                    containerColor = Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("queue_move_up_${item.id}")
                                 ) {
-                                    if (index > 0) {
-                                        ExpressiveBounceIconButton(
-                                            onClick = { onMoveTrack(index, index - 1) },
-                                            size = 34.dp,
-                                            containerColor = Color.Transparent,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.testTag("queue_move_up_${item.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.ArrowUpward,
-                                                contentDescription = "Move Up in Queue",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    if (index < queue.lastIndex) {
-                                        ExpressiveBounceIconButton(
-                                            onClick = { onMoveTrack(index, index + 1) },
-                                            size = 34.dp,
-                                            containerColor = Color.Transparent,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.testTag("queue_move_down_${item.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.ArrowDownward,
-                                                contentDescription = "Move Down in Queue",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    ExpressiveBounceIconButton(
-                                        onClick = { onRemoveTrack(item.id) },
-                                        size = 34.dp,
-                                        containerColor = Color.Transparent,
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.testTag("queue_remove_${item.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.DeleteOutline,
-                                            contentDescription = "Remove from Queue",
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.ArrowUpward,
+                                        contentDescription = "Move Up in Queue",
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                            }
+                            if (index < queue.lastIndex && !compact) {
+                                ExpressiveBounceIconButton(
+                                    onClick = { onMoveTrack(index, index + 1) },
+                                    size = 34.dp,
+                                    containerColor = Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("queue_move_down_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ArrowDownward,
+                                        contentDescription = "Move Down in Queue",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            ExpressiveBounceIconButton(
+                                onClick = { onRemoveTrack(item.id) },
+                                size = 34.dp,
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("queue_remove_${item.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = "Remove from Queue",
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
                     }

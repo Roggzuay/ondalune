@@ -58,6 +58,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.os.Build
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import io.github.roggzuay.ondalune.data.model.SidebarStyle
+import io.github.roggzuay.ondalune.data.model.SubsonicAlbum
+import io.github.roggzuay.ondalune.data.model.TabletOptions
+import io.github.roggzuay.ondalune.ui.components.barAlpha
+import io.github.roggzuay.ondalune.ui.components.barBlur
+import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,16 +120,24 @@ internal fun TabletSidebar(
     /** Room for a top bar that is hidden right now, so the tabs never move. */
     topGap: () -> Dp = { 0.dp },
     /** It stands at the end of the row, so it clears that edge and folds towards it. */
-    onRight: Boolean = false
+    onRight: Boolean = false,
+    openWidth: Dp = 232.dp,
+    /** The ground it stands on: none, or a floating card of glass, which needs [extraWidth] around it. */
+    ground: Modifier = Modifier,
+    extraWidth: Dp = 0.dp,
+    /** Playlists or albums under the pages. */
+    links: List<SidebarLink> = emptyList(),
+    currentLink: String? = null,
+    onOpenLink: (String) -> Unit = {}
 ) {
-    val width by animateDpAsState(if (expanded) 232.dp else 88.dp, label = "sidebarWidth")
+    val width by animateDpAsState(if (expanded) openWidth else TabletOptions.FoldedSidebar.dp, label = "sidebarWidth")
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     val setExpanded by rememberUpdatedState(onExpandedChange)
     val isExpanded by rememberUpdatedState(expanded)
     val edge = if (onRight != (LocalLayoutDirection.current == LayoutDirection.Rtl)) 1f else -1f
     Column(
         modifier
-            .width(width)
+            .width(width + extraWidth)
             .fillMaxHeight()
             // Laid out under the top bar, so only the side and bottom insets apply.
             .windowInsetsPadding(WindowInsets.safeDrawing.only((if (onRight) WindowInsetsSides.End else WindowInsetsSides.Start) + WindowInsetsSides.Bottom))
@@ -123,6 +146,7 @@ internal fun TabletSidebar(
                 val placeable = measurable.measure(constraints.offset(vertical = -gap))
                 layout(placeable.width, placeable.height + gap) { placeable.place(0, gap) }
             }
+            .then(ground)
             .pointerInput(edge) {
                 var dragged = 0f
                 detectHorizontalDragGestures(
@@ -160,11 +184,83 @@ internal fun TabletSidebar(
         // Settings keeps its place at the foot, whether or not the bar shows it.
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             entries.forEach { if (it.id != NavigationLayout.Settings) row(it) }
+            if (links.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                links.forEach { link -> SidebarLinkRow(link, link.id == currentLink, expanded) { onOpenLink(link.id) } }
+            }
         }
         row(NavigationEntries.getValue(NavigationLayout.Settings))
         Spacer(Modifier.height(12.dp))
     }
 }
+
+/** One playlist or album of the sidebar's own list. An album shows its cover, a playlist its first letter. */
+internal class SidebarLink(val id: String, val title: String, val album: SubsonicAlbum? = null)
+
+@Composable
+private fun SidebarLinkRow(link: SidebarLink, selected: Boolean, showTitle: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = cornerShape(20.dp),
+        color = if (selected) scheme.secondaryContainer else Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { this.selected = selected; role = Role.Tab; contentDescription = link.title }
+            .testTag("sidebar_link_${link.id}")
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (link.album != null) ExpressiveArtwork(
+                seedHex = link.album.paletteSeedHex,
+                accentHex = link.album.accentHex,
+                artStyleIndex = link.album.artStyleIndex,
+                coverArtUrl = link.album.coverArtUrl,
+                modifier = Modifier.size(36.dp)
+            ) else Box(
+                Modifier.size(36.dp).clip(cornerShape(12.dp)).background(scheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    link.title.trim().take(1).uppercase().ifEmpty { "♪" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.primary
+                )
+            }
+            AnimatedVisibility(showTitle, enter = fadeIn(), exit = fadeOut()) {
+                Text(
+                    link.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+/** What a tablet's sidebar and side panel stand on, so the two always match. */
+@Composable
+internal fun Modifier.deskGround(style: SidebarStyle, hazeState: HazeState): Modifier {
+    if (style == SidebarStyle.PLAIN) return this
+    val shape = cornerShape(28.dp)
+    val scheme = MaterialTheme.colorScheme
+    val clear = LocalStyleSpec.current.pages.nav.transparency
+    return padding(horizontal = DeskMargin.dp / 2).padding(bottom = 12.dp)
+        .clip(shape)
+        .then(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.hazeEffect(
+                hazeState,
+                HazeStyle(backgroundColor = scheme.surface, tint = HazeTint(scheme.surfaceContainer.copy(alpha = barAlpha(0.55f, clear))), blurRadius = barBlur(18.dp, clear), noiseFactor = 0f)
+            ) else Modifier.background(scheme.surfaceContainer)
+        )
+        .border(1.dp, scheme.onSurface.copy(alpha = 0.08f), shape)
+}
+
+/** Dp a floating sidebar or panel keeps free, both sides together. */
+internal const val DeskMargin = 16
 
 @Composable
 private fun SidebarRow(label: String, icon: ImageVector, selected: Boolean, showLabel: Boolean, tag: String, onClick: () -> Unit) {

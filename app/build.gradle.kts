@@ -57,7 +57,7 @@ tasks.withType<Test>().configureEach {
     "*EngineLoopTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest",
     "*ThemeEngineIntegrationTest", "*HeroLayoutIntegrationTest", "*LaunchRevealIntegrationTest", "*NavigationPlacementIntegrationTest",
     "*RemixIntegrationTest", "*PageControlsIntegrationTest", "*PageRowsIntegrationTest",
-    "*NavigationBallIntegrationTest", "*WholeAppIntegrationTest"
+    "*NavigationBallIntegrationTest", "*WholeAppIntegrationTest", "*TabletDeskIntegrationTest"
   )
   filter {
     when (providers.gradleProperty("testStage").orNull) {
@@ -80,8 +80,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Bump for every delivered update, including previews. F-Droid reads these literal values.
-    versionCode = 490000
-    versionName = "2.5.0"
+    versionCode = 490100
+    versionName = "2.5.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())

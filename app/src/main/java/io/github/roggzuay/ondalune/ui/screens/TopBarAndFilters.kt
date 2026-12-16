@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.deviceIcon
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -81,6 +82,8 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import io.github.roggzuay.ondalune.data.model.TabletNavPlace
+import io.github.roggzuay.ondalune.ui.components.tabletDesk
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -114,7 +117,6 @@ import io.github.roggzuay.ondalune.ui.theme.cornerShape
 import io.github.roggzuay.ondalune.ui.viewmodel.LibraryFilters
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.roggzuay.ondalune.data.model.SourceType
@@ -207,8 +209,8 @@ fun OndaluneTopBar(
                             }
                         }
                     }
-                    // A tablet has Settings in its sidebar.
-                    if (isTabletWidth()) Unit else if (isSettingsActive) {
+                    // A tablet has Settings in its sidebar, when it has one.
+                    if (isTabletWidth() && tabletDesk().navPlace == TabletNavPlace.SIDE) Unit else if (isSettingsActive) {
                         FilledTonalIconButton(
                             onClick = onOpenSettings,
                             shapes = IconButtonDefaults.shapes(),
@@ -478,7 +480,7 @@ private fun SourcePicker(sources: List<LibrarySourceChoice>, selected: Long?, on
 private val SourceType.icon: ImageVector
     get() = when (this) {
         SourceType.YOUTUBE_MUSIC -> Icons.Filled.SmartDisplay
-        SourceType.LOCAL -> Icons.Filled.PhoneAndroid
+        SourceType.LOCAL -> deviceIcon
         else -> Icons.Filled.Dns
     }
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.1 (2026-12-17)
+
+This one is for tablets. Nothing moves until you go to Settings → Appearance → Tablet layout and move it. Phones look the same as in 2.5.0.
+
+### New on tablets
+- **Four layouts to start from.** Classic is the one you know. Studio has your playlists on one side and the queue on the other. Gallery runs covers from edge to edge, with the bar at the bottom. Listening leaves the player open next to whatever you're browsing. There's a little drawing of the screen too: tap a part of it to change only that part.
+- **A side panel** for the player, the queue or the lyrics. Switch between them with the icons at its top, and make it wider or narrower.
+- **More in the sidebar.** It can list your playlists or newest albums, turn to glass, and change width. Fold it and it's still folded tomorrow.
+- **The navigation bar can sit at the bottom**, in any of its three styles. Yes, the Ball too.
+- **Albums can keep their cover in view** while the songs scroll past beside it.
+- **Choose how many covers go in a row**, upright and sideways. Your phone keeps its own numbers.
+- **In the full player**, the queue can sit beside the cover, and the cover can move to the right or change size.
+
+### Fixed
+- Ondalune called your tablet a phone all over Settings. It knows the difference now.
+- The mini player was half hidden behind a tablet's taskbar or three-button navigation.
+- On a tablet, artist photos stopped at a hard edge beside the sidebar.
+- The playing song's artist and number were hard to read in a tablet's queue.
+
+### Changed
+- The "What's new in 2.5" tour has been rewritten, and on a tablet it starts with the new layouts.
+
 ## 2.5.0 (2026-12-16)
 
 After the update, a short guide shows what is new and where to find it. It stays in Settings → What's new in 2.5. The app looks as you left it until you change something, apart from what is listed under Changed: artist pages, the tablet's navigation, and album pages if you use the Banner header.

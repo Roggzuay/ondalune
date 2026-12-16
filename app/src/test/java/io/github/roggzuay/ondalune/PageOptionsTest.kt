@@ -23,7 +23,7 @@ class PageOptionsTest {
         @Suppress("UNCHECKED_CAST")
         val other: Any = when (val type = field.type) {
             is FlagType -> !(usual as Boolean)
-            is WholeType -> listOf(0, 3, 60, 1).first { it != usual && type.read(it, "", mutableListOf()) != null }
+            is WholeType -> listOf(0, 3, 60, 1, 40, 300).first { it != usual && type.read(it, "", mutableListOf()) != null }
             is ChoiceType<*> -> type.entries.first { it != usual }
             is OrderType<*> -> type.entries.reversed().take(type.count.last).filter { true }.let { if (it == usual) it.reversed() else it }
             is MapType<*, *> -> mapOf(HomeSection.MOST_PLAYED to HomeRow(20, ItemSize.LARGE), HomeSection.TOP_ARTISTS to HomeRow(5, ItemSize.SMALL))
@@ -40,7 +40,8 @@ class PageOptionsTest {
         lens(PageOptionFields.Library, { it.library }) { p, v -> p.copy(library = v) },
         lens(PageOptionFields.Album, { it.album }) { p, v -> p.copy(album = v) },
         lens(PageOptionFields.Artist, { it.artist }) { p, v -> p.copy(artist = v) },
-        lens(PageOptionFields.Actions, { it.actions }) { p, v -> p.copy(actions = v) }
+        lens(PageOptionFields.Actions, { it.actions }) { p, v -> p.copy(actions = v) },
+        lens(PageOptionFields.Tablet, { it.tablet }) { p, v -> p.copy(tablet = v) }
     )
     @Suppress("UNCHECKED_CAST")
     private fun <G : Any> lens(group: OptionGroup<G>, get: (PageOptions) -> G, set: (PageOptions, G) -> PageOptions) =
@@ -59,7 +60,7 @@ class PageOptionsTest {
         assertTrue("$count options", count >= 35)
     }
 
-    @Test fun everyThemedOptionSurvivesExportAndImportAndActionsStayHome() {
+    @Test fun everyThemedOptionSurvivesExportAndImportAndActionsAndTheTabletStayHome() {
         val all = lenses.fold(PageOptions()) { pages, (group, _, set) ->
             set(pages, group.fields.fold(group.default) { value, field -> changed(field, value) })
         }
@@ -67,12 +68,13 @@ class PageOptionsTest {
         val text = LookCodec.encode(LookApplier.capture(mine, "11111111-1111-4111-8111-111111111111", "Mine"))
         assertTrue("${text.length}", text.toByteArray().size <= LookCodec.MaxBytes)
         assertFalse(JSONObject(text).has("actions"))
+        assertFalse(JSONObject(text).has("tablet"))
         for (key in listOf("swipeRight", "startPage", "longPress")) assertFalse(key, text.contains(key))
         val result = LookCodec.decode(text)
         assertTrue("$result", result is LookResult.Ok)
-        val theirs = PlayerCustomizationSettings(pages = PageOptions(actions = ActionOptions(tap = TapAction.QUEUE)))
+        val theirs = PlayerCustomizationSettings(pages = PageOptions(actions = ActionOptions(tap = TapAction.QUEUE), tablet = TabletOptions(sidebarOpen = false)))
         val applied = LookApplier.apply(theirs, (result as LookResult.Ok).look).pages
-        assertEquals(all.copy(actions = theirs.pages.actions), applied)
+        assertEquals(all.copy(actions = theirs.pages.actions, tablet = theirs.pages.tablet), applied)
     }
 
     @Test fun aWrongValueCostsOnlyThatOptionWhenLoading() {

@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -127,7 +128,7 @@ fun LyricsSourceSheet(
                         modifier = Modifier.fillMaxWidth().testTag("lyrics_search_artist")
                     )
                     Text(
-                        text = "Searches send the title and artist to lrclib.net, never the audio. Lyrics you pick are kept on this phone; your server's files aren't changed.",
+                        text = "Searches send the title and artist to lrclib.net, never the audio. Lyrics you pick are kept on this $deviceWord; your server's files aren't changed.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +82,7 @@ fun ListeningStatsSheet(
                 Column {
                     Text("Your listening", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = "Worked out on this phone. Nothing is sent anywhere.",
+                        text = "Worked out on this $deviceWord. Nothing is sent anywhere.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

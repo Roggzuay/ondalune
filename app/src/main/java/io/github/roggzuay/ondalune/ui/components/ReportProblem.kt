@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -134,9 +135,9 @@ fun ReportProblemSheet(onDismiss: () -> Unit, afterCrash: Boolean = false) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             Text(
-                "The report holds the app version, your phone's model, the last crash and the app's recent " +
+                "The report holds the app version, your $deviceWord's model, the last crash and the app's recent " +
                     "log. Server addresses, user names, passwords, tokens and Google sign-in cookies are " +
-                    "removed on your phone before you see it. Read it before you share it: it is plain text. " +
+                    "removed on your $deviceWord before you see it. Read it before you share it: it is plain text. " +
                     "A GitHub account is needed to file the bug.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

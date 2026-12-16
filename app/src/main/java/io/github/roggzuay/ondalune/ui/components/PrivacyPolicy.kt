@@ -1,5 +1,7 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
+import io.github.roggzuay.ondalune.data.model.deviceWordCapital
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,18 +52,18 @@ private fun policySections(): List<PolicySection> = listOfNotNull(
         )
     ),
     PolicySection(
-        "What stays on your phone",
+        "What stays on your $deviceWord",
         listOf(
             "Your servers and logins. Passwords are encrypted with a key in the Android Keystore; for Jellyfin only " +
                 "the sign-in token is kept, encrypted the same way.",
             "Your library cache, favourites, play counts, queue, downloads, chosen lyrics, song details you edit and settings.",
-            "Phone folders you add are read through Android's folder picker; no storage permission is asked. " +
+            "$deviceWordCapital folders you add are read through Android's folder picker; no storage permission is asked. " +
                 "Songs there are played where they are, never copied, changed or uploaded.",
-            "Song analysis, only if you turn it on, keeps tempo and energy estimates on the phone; turning it off deletes them.",
-            "If Ondalune crashes, the error is written to a file on the phone so the next launch can offer to " +
+            "Song analysis, only if you turn it on, keeps tempo and energy estimates on the $deviceWord; turning it off deletes them.",
+            "If Ondalune crashes, the error is written to a file on the $deviceWord so the next launch can offer to " +
                 "report it. Nothing is sent. A report (Settings → Report a problem) is a text file you share " +
-                "yourself: the app version, the phone model, the last crash and the app's recent log, with server " +
-                "addresses, user names, passwords, tokens and Google sign-in cookies removed on the phone first.",
+                "yourself: the app version, the $deviceWord model, the last crash and the app's recent log, with server " +
+                "addresses, user names, passwords, tokens and Google sign-in cookies removed on the $deviceWord first.",
             "Uninstalling the app deletes all of it. If Android backup is on, your settings can be included; " +
                 "servers, the library database and downloads never are."
         )
@@ -89,7 +91,7 @@ private fun policySections(): List<PolicySection> = listOfNotNull(
             "Only the GitHub build includes this integration, and it does nothing until you sign in. If you do, Google's page opens inside the app. " +
                 "Sign-in, library, search and playback requests go directly to Google, YouTube and their media " +
                 "and image hosts. There is no Ondalune authentication backend.",
-            "Ondalune saves session cookies encrypted on this phone, rather than your Google password. " +
+            "Ondalune saves session cookies encrypted on this $deviceWord, rather than your Google password. " +
                 "These cookies grant account access: sign in only if you trust this app. Browser cookies, " +
                 "cache and site data are cleared when sign-in closes, including cancellation. Browser state " +
                 "and saved sessions are excluded from Android backup and device transfer.",

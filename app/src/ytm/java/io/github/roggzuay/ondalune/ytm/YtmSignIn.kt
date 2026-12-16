@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ytm
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -46,8 +47,8 @@ private const val SIGN_IN_URL =
  * own interface, it plays through their own account, and using it this way goes against YouTube's
  * terms, which puts that account — not the app — at risk.
  */
-internal const val SIGN_IN_NOTICE =
-    "Sign in on Google's page. Ondalune saves session cookies encrypted on this phone; " +
+internal val SIGN_IN_NOTICE get() =
+    "Sign in on Google's page. Ondalune saves session cookies encrypted on this $deviceWord; " +
         "it does not save your Google password. Session cookies grant account access, so " +
         "only sign in if you trust this app.\n\n" +
         "Ondalune reaches YouTube Music through an unofficial interface, using your own Google " +

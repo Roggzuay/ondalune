@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -40,7 +41,7 @@ fun LibrarySourceFilterPills(
         sources.forEach { source ->
             val label = when (source.kind) {
                 SourceType.YOUTUBE_MUSIC -> "YT Music only"
-                SourceType.LOCAL -> "This phone"
+                SourceType.LOCAL -> "This $deviceWord"
                 else -> "Server only"
             }
             FilterChip(

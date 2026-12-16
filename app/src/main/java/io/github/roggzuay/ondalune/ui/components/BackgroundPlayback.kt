@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -100,7 +101,7 @@ fun BackgroundPlaybackPrompt(onDismiss: () -> Unit) {
         title = { Text("Keep playing when locked") },
         text = {
             Text(
-                "Your phone's battery saver can pause Ondalune once the screen turns off. " +
+                "Your $deviceWord's battery saver can pause Ondalune once the screen turns off. " +
                     "Allow unrestricted battery use so songs keep playing and the next one starts on its own. " +
                     "Ondalune only stays awake while music is playing."
             )
@@ -143,8 +144,8 @@ fun BackgroundPlaybackSettingsRow() {
             Column(Modifier.weight(1f)) {
                 Text("Lock-screen playback", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    if (unrestricted) "Battery use is unrestricted. Music keeps playing when the phone is locked."
-                    else "Battery optimisation may stop music when the phone is locked.",
+                    if (unrestricted) "Battery use is unrestricted. Music keeps playing when the $deviceWord is locked."
+                    else "Battery optimisation may stop music when the $deviceWord is locked.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
