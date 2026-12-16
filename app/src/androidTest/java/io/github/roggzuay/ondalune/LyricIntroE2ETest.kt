@@ -57,7 +57,7 @@ class LyricIntroE2ETest {
         dao.insertTracks(listOf(song))
         dao.setActiveServer(server.id)
         prefs.edit()
-            .putBoolean("onboarding_completed", true)
+            .putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion)
             .putBoolean("intro_home_learns_seen", true)
             .putBoolean("intro_lyric_search_seen", false)
             .putBoolean("cfg_index_server_lyrics", false)

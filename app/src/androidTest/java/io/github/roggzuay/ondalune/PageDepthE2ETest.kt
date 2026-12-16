@@ -54,7 +54,7 @@ class PageDepthE2ETest {
     @Before fun setup() = runBlocking {
         previousPrefs = prefs.all.toMap(); previousServer = dao.getActiveServer()
         dao.insertServer(server); dao.setActiveServer(server.id)
-        prefs.edit().clear().putBoolean("onboarding_completed", true).putBoolean("intro_home_learns_seen", true)
+        prefs.edit().clear().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_home_learns_seen", true)
             .putBoolean("intro_lyric_search_seen", true).putBoolean("cfg_initialized", true).putBoolean("cfg_seen_dock_intro", true).commit()
         OndaluneLaunchIntroTracker.markCompleted()
         if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
@@ -99,7 +99,7 @@ class PageDepthE2ETest {
             .performSemanticsAction(SemanticsActions.SetProgress) { it(to.toFloat()) }
         compose.waitForIdle()
     }
-    private fun back() { instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); compose.waitForIdle() }
+    private fun back() { clearSystemDialogs(); instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); compose.waitForIdle() }
     private fun capture(name: String) {
         Thread.sleep(900) // covers and the sheet's slide settle before the picture
         instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->

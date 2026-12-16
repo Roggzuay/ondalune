@@ -41,7 +41,7 @@ class EqualizerE2ETest {
         )
         dao.insertServer(server)
         dao.setActiveServer(server.id)
-        prefs.edit().putBoolean("onboarding_completed", true)
+        prefs.edit().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion)
             .putBoolean("intro_home_learns_seen", true).putBoolean("intro_lyric_search_seen", true)
             .putString("eq_bands", "0.0,0.0,0.0,0.0,0.0").putString("eq_preset", "FLAT_STUDIO")
             .putFloat("eq_bass", 0f).putFloat("eq_treble", 0f).remove("dsp_recipe").remove("sound_live").commit()
