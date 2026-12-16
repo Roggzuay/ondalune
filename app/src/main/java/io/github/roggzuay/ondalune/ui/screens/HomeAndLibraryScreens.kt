@@ -2,6 +2,37 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.belowTopBar
+import io.github.roggzuay.ondalune.ui.components.underTopBar
+import io.github.roggzuay.ondalune.ui.components.LocalTopBarRoom
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import io.github.roggzuay.ondalune.data.model.HomeRow
+import io.github.roggzuay.ondalune.data.model.ItemSize
+import io.github.roggzuay.ondalune.data.model.AlbumPageOptions
+import io.github.roggzuay.ondalune.data.model.AlbumBackdrop
+import io.github.roggzuay.ondalune.data.model.AlbumHeader
+import io.github.roggzuay.ondalune.data.model.TitlePlace
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.Tune
+import io.github.roggzuay.ondalune.ui.screens.appearance.LocalPageEditor
+import io.github.roggzuay.ondalune.ui.screens.appearance.CustomizePageSheet
+import io.github.roggzuay.ondalune.ui.screens.appearance.CustomPage
+import io.github.roggzuay.ondalune.data.model.ActionOptions
+import io.github.roggzuay.ondalune.data.model.LibraryOptions
+import io.github.roggzuay.ondalune.data.model.LibraryShortcut
+import io.github.roggzuay.ondalune.data.model.LongPressAction
+import io.github.roggzuay.ondalune.data.model.SwipeAction
+import io.github.roggzuay.ondalune.data.model.TapAction
+import io.github.roggzuay.ondalune.ui.components.NavigationEntries
+import io.github.roggzuay.ondalune.ui.components.byline
+import io.github.roggzuay.ondalune.ui.components.face
+import io.github.roggzuay.ondalune.ui.components.facts
+import io.github.roggzuay.ondalune.ui.components.run
+import io.github.roggzuay.ondalune.ui.components.tileColumns
+import io.github.roggzuay.ondalune.ui.components.ExpressiveNavItem
 import io.github.roggzuay.ondalune.ui.components.TrackSourceIndicator
 import io.github.roggzuay.ondalune.ui.components.BlurredCoverPage
 import io.github.roggzuay.ondalune.ui.components.LocalPageBackdrop
@@ -40,6 +71,8 @@ import io.github.roggzuay.ondalune.data.model.genreList
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilledTonalButton
 import io.github.roggzuay.ondalune.data.model.HomeSection
+import io.github.roggzuay.ondalune.data.model.PlayerCustomizationSettings
+import io.github.roggzuay.ondalune.ui.screens.hero.HomeHero
 import io.github.roggzuay.ondalune.data.model.PlayedSound
 import io.github.roggzuay.ondalune.data.model.LibraryMix
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
@@ -242,10 +275,14 @@ fun ListenNowHomeScreen(
      */
     onMakeAMix: () -> Unit,
     /** Your Mix launch, read by the shell to draw the zoom over its bars too. */
-    heroLaunch: HeroLaunch = remember { HeroLaunch() }
+    heroLaunch: HeroLaunch = remember { HeroLaunch() },
+    /** The hero's style, and where a change to it goes. */
+    settings: PlayerCustomizationSettings = PlayerCustomizationSettings(),
+    look: LookActions = LookActions()
 ) {
     var showLayoutEditor by remember { mutableStateOf(false) }
     val sections = homeSections.ifEmpty { LocalStyleSpec.current.defaultHome }
+    val home = LocalStyleSpec.current.pages.home
     // If an album was opened from the Home screen, render AlbumDetailSubScreen right here
     // so pressing Back returns directly to the Home screen!
     val detailAlbum = albums.find { it.id == selectedAlbumId }
@@ -385,7 +422,9 @@ fun ListenNowHomeScreen(
         sections.forEach { section ->
             when (section) {
                 HomeSection.YOUR_MIX -> item(key = "your_mix") {
-                    YourMixHero(
+                    HomeHero(
+                        settings = settings,
+                        look = look,
                         shelves = shelves,
                         onPlay = onStartSmartShuffle,
                         onNewMix = onNewYourMix,
@@ -395,13 +434,16 @@ fun ListenNowHomeScreen(
                     )
                 }
                 HomeSection.MIXES -> if (shelves.mixes.isNotEmpty()) item(key = "mixes") {
-                    MixesShelf(shelves.mixes, onPlayMix, onMakeAMix)
+                    Box(Modifier.launchArrival(x = (-80).dp, y = 100.dp, order = 3)) {
+                    MixesShelf(shelves.mixes, onPlayMix, onMakeAMix, home.row(HomeSection.MIXES).size)
+                    }
                 }
                 HomeSection.QUICK_ACTIONS -> item(key = "quick_actions") {
                     HomeQuickActions(
                         onOpenShelf = onOpenShelf,
                         onShuffle = { onStartSmartShuffle(null) },
-                        onMakeAMix = onMakeAMix
+                        onMakeAMix = onMakeAMix,
+                        chosen = home.quickActions
                     )
                 }
                 HomeSection.FEATURED -> if (featuredAlbum != null) item(key = "featured") {
@@ -413,28 +455,30 @@ fun ListenNowHomeScreen(
                     )
                 }
                 HomeSection.JUMP_BACK_IN -> if (shelves.jumpBackIn.isNotEmpty()) item(key = "shelf_jump") {
-                    TrackShelf(HomeShelfKind.JUMP_BACK_IN.title, shelves.jumpBackIn, currentTrackId, onPlayTrackFrom) { onOpenShelf(HomeShelfKind.JUMP_BACK_IN) }
+                    TrackShelf(HomeShelfKind.JUMP_BACK_IN.title, shelves.jumpBackIn, currentTrackId, onPlayTrackFrom, home.row(HomeSection.JUMP_BACK_IN)) { onOpenShelf(HomeShelfKind.JUMP_BACK_IN) }
                 }
                 HomeSection.RECENTLY_ADDED -> if (shelves.recentlyAdded.isNotEmpty()) item(key = "shelf_added") {
-                    AlbumShelf(HomeShelfKind.RECENTLY_ADDED.title, shelves.recentlyAdded, onOpenAlbum, onPlayAlbum) { onOpenShelf(HomeShelfKind.RECENTLY_ADDED) }
+                    Box(Modifier.launchArrival(x = 80.dp, y = 100.dp, order = 4)) {
+                    AlbumShelf(HomeShelfKind.RECENTLY_ADDED.title, shelves.recentlyAdded, onOpenAlbum, onPlayAlbum, home.row(HomeSection.RECENTLY_ADDED)) { onOpenShelf(HomeShelfKind.RECENTLY_ADDED) }
+                    }
                 }
                 HomeSection.FAVOURITE_TRACKS -> if (shelves.favouriteTracks.isNotEmpty()) item(key = "shelf_fav") {
-                    TrackShelf(HomeShelfKind.FAVOURITE_TRACKS.title, shelves.favouriteTracks, currentTrackId, onPlayTrackFrom) { onOpenShelf(HomeShelfKind.FAVOURITE_TRACKS) }
+                    TrackShelf(HomeShelfKind.FAVOURITE_TRACKS.title, shelves.favouriteTracks, currentTrackId, onPlayTrackFrom, home.row(HomeSection.FAVOURITE_TRACKS)) { onOpenShelf(HomeShelfKind.FAVOURITE_TRACKS) }
                 }
                 HomeSection.MOST_PLAYED -> if (shelves.mostPlayed.isNotEmpty()) item(key = "shelf_most") {
-                    TrackShelf(HomeShelfKind.MOST_PLAYED.title, shelves.mostPlayed, currentTrackId, onPlayTrackFrom) { onOpenShelf(HomeShelfKind.MOST_PLAYED) }
+                    TrackShelf(HomeShelfKind.MOST_PLAYED.title, shelves.mostPlayed, currentTrackId, onPlayTrackFrom, home.row(HomeSection.MOST_PLAYED)) { onOpenShelf(HomeShelfKind.MOST_PLAYED) }
                 }
                 HomeSection.TOP_ARTISTS -> item(key = "top_artists") {
-                    TopArtistsShelf(shelves) { ShelfHeader("Top artists", onMore = null) }
+                    TopArtistsShelf(shelves, home.row(HomeSection.TOP_ARTISTS)) { ShelfHeader("Top artists", onMore = null) }
                 }
                 HomeSection.RECENTLY_PLAYED -> if (shelves.recentlyPlayed.isNotEmpty()) item(key = "shelf_recent") {
-                    AlbumShelf(HomeShelfKind.RECENTLY_PLAYED.title, shelves.recentlyPlayed, onOpenAlbum, onPlayAlbum) { onOpenShelf(HomeShelfKind.RECENTLY_PLAYED) }
+                    AlbumShelf(HomeShelfKind.RECENTLY_PLAYED.title, shelves.recentlyPlayed, onOpenAlbum, onPlayAlbum, home.row(HomeSection.RECENTLY_PLAYED)) { onOpenShelf(HomeShelfKind.RECENTLY_PLAYED) }
                 }
                 HomeSection.REDISCOVER -> if (shelves.rediscover.isNotEmpty()) item(key = "shelf_rediscover") {
-                    AlbumShelf(HomeShelfKind.REDISCOVER.title, shelves.rediscover, onOpenAlbum, onPlayAlbum) { onOpenShelf(HomeShelfKind.REDISCOVER) }
+                    AlbumShelf(HomeShelfKind.REDISCOVER.title, shelves.rediscover, onOpenAlbum, onPlayAlbum, home.row(HomeSection.REDISCOVER)) { onOpenShelf(HomeShelfKind.REDISCOVER) }
                 }
                 HomeSection.SOUND_PROFILES -> if (soundPlays.isNotEmpty()) item(key = "shelf_sound_profiles") {
-                    SoundProfilesShelf(soundPlays, currentTrackId, onPlaySound, onOpenSoundProfiles)
+                    SoundProfilesShelf(soundPlays, currentTrackId, onPlaySound, onOpenSoundProfiles, home.row(HomeSection.SOUND_PROFILES))
                 }
             }
         }
@@ -473,6 +517,56 @@ private fun glassRim(): BorderStroke {
     )
 }
 
+/** Play and shuffle, as every album header shows them. [frosted]: over a cover, where a solid disc reads as a hole. */
+@Composable
+internal fun AlbumPlayButtons(onPlayAlbum: () -> Unit, onShuffleAlbum: () -> Unit, frosted: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SpringPressableSurface(
+            onClick = onPlayAlbum,
+            color = MaterialTheme.colorScheme.primary,
+            cornerRadius = 18.dp,
+            modifier = Modifier
+                .height(46.dp)
+                .testTag("hero_play_album_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .height(46.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Play",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
+
+        ExpressiveBounceIconButton(
+            onClick = onShuffleAlbum,
+            size = 46.dp,
+            // On glass a solid button reads as a hole; a faint pane of its own does not.
+            containerColor = if (frosted) scheme.onSurface.copy(alpha = 0.12f) else scheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Shuffle,
+                contentDescription = "Shuffle Album",
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
 @Composable
 fun FeaturedAlbumHeroCard(
     album: SubsonicAlbum,
@@ -485,8 +579,11 @@ fun FeaturedAlbumHeroCard(
      * shows the cover behind it, blurred again and tinted, with a light rim. Before Android 12,
      * which has no blur, the card stays solid.
      */
-    glass: HazeState? = null
+    glass: HazeState? = null,
+    /** How an album's own page wants its header. */
+    page: AlbumPageOptions = AlbumPageOptions()
 ) {
+    val centred = page.titlePlace == TitlePlace.CENTRE
     val spec = LocalStyleSpec.current
     val standard = !spec.artBorder
     val hold = LocalHold.current
@@ -530,7 +627,10 @@ fun FeaturedAlbumHeroCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start
+                ) {
                     // On the album's own page the card is its header, so "Featured" would say nothing.
                     if (featured) {
                         Text(
@@ -542,7 +642,8 @@ fun FeaturedAlbumHeroCard(
                     }
                     Text(
                         text = album.name,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = if (page.boldTitle) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.headlineMedium,
+                        textAlign = if (centred) TextAlign.Center else null,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -561,50 +662,7 @@ fun FeaturedAlbumHeroCard(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SpringPressableSurface(
-                            onClick = onPlayAlbum,
-                            color = MaterialTheme.colorScheme.primary,
-                            cornerRadius = 18.dp,
-                            modifier = Modifier
-                                .height(46.dp)
-                                .testTag("hero_play_album_button")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .height(46.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Play",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
-
-                        ExpressiveBounceIconButton(
-                            onClick = onShuffleAlbum,
-                            size = 46.dp,
-                            // On glass a solid button reads as a hole; a faint pane of its own does not.
-                            containerColor = if (frosted) scheme.onSurface.copy(alpha = 0.12f) else scheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Shuffle,
-                                contentDescription = "Shuffle Album",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    AlbumPlayButtons(onPlayAlbum, onShuffleAlbum, frosted)
                 }
 
                 Spacer(modifier = Modifier.width(16.dp))
@@ -616,7 +674,7 @@ fun FeaturedAlbumHeroCard(
                     coverArtUrl = album.coverArtUrl,
                     shapeMode = if (standard) ArtworkShapeMode.SQUIRCLE else ArtworkShapeMode.COOKIE,
                     isSpinning = false,
-                    modifier = Modifier.size(116.dp)
+                    modifier = Modifier.size(116.dp * page.coverSize.factor)
                 )
             }
         }
@@ -682,9 +740,6 @@ internal fun ShelfHeader(
     }
 }
 
-/** How many items a Home shelf previews before "More". */
-private const val ShelfPreviewCount = 12
-
 // Shelf rows are not keyed on purpose. A keyed LazyRow keeps its first visible item in place when
 // items arrive in front of it, so albums a sync added (or the song just played) landed off-screen
 // to the left until Home was rebuilt. Unkeyed rows hold their index: at the start, new items show.
@@ -695,6 +750,7 @@ private fun AlbumShelf(
     albums: List<SubsonicAlbum>,
     onOpenAlbum: (String) -> Unit,
     onPlayAlbum: (String, Boolean) -> Unit,
+    row: HomeRow = HomeRow(),
     onMore: () -> Unit
 ) {
     Column {
@@ -703,11 +759,12 @@ private fun AlbumShelf(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(albums.take(ShelfPreviewCount)) { album ->
+            items(albums.take(row.items)) { album ->
                 AlbumExpressiveCard(
                     album = album,
                     onClick = { onOpenAlbum(album.id) },
-                    onPlayClick = { onPlayAlbum(album.id, false) }
+                    onPlayClick = { onPlayAlbum(album.id, false) },
+                    size = row.size
                 )
             }
         }
@@ -720,6 +777,7 @@ private fun TrackShelf(
     tracks: List<SubsonicTrack>,
     currentTrackId: String?,
     onPlayTrack: (SubsonicTrack, List<SubsonicTrack>) -> Unit,
+    row: HomeRow = HomeRow(),
     onMore: () -> Unit
 ) {
     val hold = LocalHold.current
@@ -729,14 +787,14 @@ private fun TrackShelf(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(tracks.take(ShelfPreviewCount)) { track ->
+            items(tracks.take(row.items)) { track ->
                 val isCurrent = track.id == currentTrackId
                 SpringPressableSurface(
                     onClick = { onPlayTrack(track, tracks) },
                     onLongClick = hold?.let { { it(HoldTarget.Song(track)) } },
                     color = Color.Transparent,
                     modifier = Modifier
-                        .width(132.dp)
+                        .width(132.dp * row.size.factor)
                         .testTag("shelf_track_${track.id}")
                 ) {
                     Column(
@@ -750,7 +808,7 @@ private fun TrackShelf(
                                 artStyleIndex = track.artStyleIndex,
                                 coverArtUrl = track.coverArtUrl,
                                 // Shape changes belong to the player; the shelf keeps one cut.
-                                modifier = Modifier.size(132.dp)
+                                modifier = Modifier.size(132.dp * row.size.factor)
                             )
                             TrackSourceIndicator(track, Modifier.align(Alignment.BottomStart).padding(6.dp).widthIn(max = 120.dp))
                         }
@@ -787,7 +845,8 @@ private fun SoundProfilesShelf(
     plays: List<PlayedSound>,
     currentTrackId: String?,
     onPlaySound: (PlayedSound) -> Unit,
-    onOpenAll: () -> Unit
+    onOpenAll: () -> Unit,
+    row: HomeRow = HomeRow()
 ) {
     val hold = LocalHold.current
     Column {
@@ -800,7 +859,7 @@ private fun SoundProfilesShelf(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(plays.take(ShelfPreviewCount)) { played ->
+            items(plays.take(row.items)) { played ->
                 val track = played.track
                 val isCurrent = track.id == currentTrackId
                 SpringPressableSurface(
@@ -808,7 +867,7 @@ private fun SoundProfilesShelf(
                     onLongClick = hold?.let { { it(HoldTarget.Song(track)) } },
                     color = Color.Transparent,
                     modifier = Modifier
-                        .width(132.dp)
+                        .width(132.dp * row.size.factor)
                         .testTag("sound_profile_play_${track.id}")
                 ) {
                     Column(
@@ -821,7 +880,7 @@ private fun SoundProfilesShelf(
                                 accentHex = track.accentHex,
                                 artStyleIndex = track.artStyleIndex,
                                 coverArtUrl = track.coverArtUrl,
-                                modifier = Modifier.size(132.dp)
+                                modifier = Modifier.size(132.dp * row.size.factor)
                             )
                             played.ribbon?.let { SoundRibbon(it, played.hadProfile) }
                         }
@@ -882,7 +941,8 @@ fun AlbumExpressiveCard(
     album: SubsonicAlbum,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    fillWidth: Boolean = false
+    fillWidth: Boolean = false,
+    size: ItemSize = ItemSize.NORMAL
 ) {
     val standard = !LocalStyleSpec.current.cardTiles
     val hold = LocalHold.current
@@ -892,7 +952,7 @@ fun AlbumExpressiveCard(
         color = if (standard) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
         cornerRadius = 26.dp,
         modifier = Modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(if (standard) 144.dp else 168.dp))
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width((if (standard) 144.dp else 168.dp) * size.factor))
             .testTag("album_card_${album.id}")
     ) {
         Column(modifier = Modifier.padding(if (standard) 0.dp else 12.dp)) {
@@ -905,7 +965,7 @@ fun AlbumExpressiveCard(
                     shapeMode = ArtworkShapeMode.SQUIRCLE,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (fillWidth) Modifier.aspectRatio(1f) else Modifier.height(144.dp))
+                        .then(if (fillWidth) Modifier.aspectRatio(1f) else Modifier.height(144.dp * size.factor))
                 )
                 ExpressiveBounceIconButton(
                     onClick = onPlayClick,
@@ -949,9 +1009,29 @@ fun AlbumExpressiveCard(
     }
 }
 
+/** Lets one swipe do its action once, and only when the finger lifts: dragging back first calls it off. */
+private class OneSwipe {
+    private var down = false
+    private var spent = true
+
+    fun take(): Boolean = (!down && !spent).also { if (it) spent = true }
+
+    val watch = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            down = true
+            spent = false
+            // The first pass reaches the row before its own drag does, so the lift is known by then.
+            try {
+                do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
+            } finally { down = false }
+        }
+    }
+}
+
 /**
- * Track row used by every list. Swipe left = play next, swipe right = favourite, long-press =
- * options sheet (or toggle while multi-selecting). A thin progress bar appears while the track
+ * Track row used by every list. Until changed, swipe left = play next, swipe right = favourite,
+ * long-press = options sheet (or toggle while multi-selecting). A thin progress bar appears while the track
  * downloads.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -992,25 +1072,26 @@ fun TrackExpressiveRow(
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "nowPlayingRow"
     )
-    val artSize = if (compact) 42.dp else 56.dp
+    val page = LocalStyleSpec.current.pages
+    val rows = page.lists
+    val artSize = (if (compact) 42.dp else 56.dp) * rows.coverSize.factor
 
     // The swipe state (and its callback) is remembered once per row; read the latest track and
     // callback through these, or a second swipe acts on the track as it was first shown
     // (e.g. favouriting again instead of un-favouriting).
     val latestTrack by rememberUpdatedState(track)
     val latestToggleStar by rememberUpdatedState(onToggleStar)
+    val latestGestures by rememberUpdatedState(page.actions)
+    val saved = isDownloaded || track.isOnDevice
+    val latestSaved by rememberUpdatedState(saved)
+    val swipe = remember { OneSwipe() }
     val swipeState = rememberSwipeToDismissBoxState(
+        // Asked over and over while a finger drags past the threshold, and once more when it lifts.
         confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.EndToStart -> {
-                    haptics?.performSubtleTick()
-                    actions?.playNext(listOf(latestTrack))
-                }
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    haptics?.performSubtleTick()
-                    latestToggleStar()
-                }
-                SwipeToDismissBoxValue.Settled -> Unit
+            if (value != SwipeToDismissBoxValue.Settled && swipe.take()) {
+                haptics?.performSubtleTick()
+                val action = if (value == SwipeToDismissBoxValue.EndToStart) latestGestures.swipeLeft else latestGestures.swipeRight
+                action.run(latestTrack, actions, latestSaved, latestToggleStar)
             }
             false // never dismiss: the row springs back after the action
         },
@@ -1019,16 +1100,19 @@ fun TrackExpressiveRow(
 
     SwipeToDismissBox(
         state = swipeState,
-        enableDismissFromStartToEnd = actions != null && !selection.active,
-        enableDismissFromEndToStart = actions != null && !selection.active,
-        backgroundContent = { TrackSwipeBackground(swipeState.dismissDirection, track.starred) },
-        modifier = modifier.fillMaxWidth()
+        enableDismissFromStartToEnd = actions != null && !selection.active && page.actions.swipeRight != SwipeAction.NONE,
+        enableDismissFromEndToStart = actions != null && !selection.active && page.actions.swipeLeft != SwipeAction.NONE,
+        backgroundContent = { TrackSwipeBackground(swipeState.dismissDirection, page.actions, track.starred, saved) },
+        modifier = modifier.fillMaxWidth().then(swipe.watch)
     ) {
         SpringPressableSurface(
-            onClick = { if (selection.active) selection.toggle(track) else onPlay() },
+            onClick = {
+                if (selection.active) selection.toggle(track)
+                else page.actions.tap.run(track, actions, onPlay) { showOptions = true }
+            },
             onLongClick = {
                 haptics?.performSubtleTick()
-                if (selection.active) selection.toggle(track) else showOptions = true
+                if (selection.active || page.actions.longPress == LongPressAction.SELECT) selection.toggle(track) else showOptions = true
             },
             color = when {
                 selected -> scheme.secondaryContainer
@@ -1093,25 +1177,26 @@ fun TrackExpressiveRow(
                             overflow = TextOverflow.Ellipsis
                         )
                         // Plain text: the row itself is the play target (names link from full screens).
-                        Text(
-                            text = if (compact) "${track.artist} • ${formatDurationSec(track.durationSec)}" else "${track.artist} • ${track.album}",
+                        if (rows.lines >= 2) Text(
+                            text = track.byline(rows, compact),
                             style = MaterialTheme.typography.bodySmall,
                             color = ink.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (!compact) Spacer(modifier = Modifier.height(4.dp))
-                        if (!compact) Row(
+                        val details = !compact && rows.lines >= 3
+                        if (details) Spacer(modifier = Modifier.height(4.dp))
+                        if (details) Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
+                            if (LocalStyleSpec.current.codecBadges) Text(
                                 // Songs on the phone don't know their sample format: just the file type.
                                 text = track.compactQuality(),
                                 style = monoLabelSmall(),
                                 color = muted
                             )
-                            if (track.isOnDevice) {
+                            if (!rows.offlineBadge) Unit else if (track.isOnDevice) {
                                 Icon(
                                     imageVector = Icons.Filled.PhoneAndroid,
                                     contentDescription = "On this phone",
@@ -1128,7 +1213,7 @@ fun TrackExpressiveRow(
                             }
                             Text(
                                 // Duration first: on narrow rows the play count is what gets cut.
-                                text = "${formatDurationSec(track.durationSec)} • ${track.playCount} plays",
+                                text = track.facts(rows),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ink.copy(alpha = 0.78f),
                                 maxLines = 1,
@@ -1145,7 +1230,7 @@ fun TrackExpressiveRow(
                         )
                     }
 
-                    if (!compact) ExpressiveBounceIconButton(
+                    if (!compact && rows.heart) ExpressiveBounceIconButton(
                         onClick = onToggleStar,
                         active = track.starred,
                         size = 42.dp,
@@ -1201,41 +1286,35 @@ fun TrackExpressiveRow(
             tracks = listOf(track),
             downloads = downloads,
             onSelect = { selection.toggle(track) },
-            onDismiss = { showOptions = false }
+            onDismiss = { showOptions = false },
+            onPlay = if (page.actions.tap == TapAction.PLAY) null else onPlay
         )
     }
 }
 
-/** Swipe reveal: favourite on the left edge, play next on the right. */
+/** Swipe reveal: what letting go does, favourite and play next unless changed. */
 @Composable
-private fun TrackSwipeBackground(direction: SwipeToDismissBoxValue, starred: Boolean) {
+private fun TrackSwipeBackground(direction: SwipeToDismissBoxValue, gestures: ActionOptions, starred: Boolean, saved: Boolean) {
     if (direction == SwipeToDismissBoxValue.Settled) return
-    val toFavourite = direction == SwipeToDismissBoxValue.StartToEnd
+    val fromStart = direction == SwipeToDismissBoxValue.StartToEnd
+    val (icon, label) = (if (fromStart) gestures.swipeRight else gestures.swipeLeft).face(starred, saved)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clip(cornerShape(22.dp))
-            .background(if (toFavourite) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)
+            .background(if (fromStart) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)
             .padding(horizontal = 24.dp),
-        contentAlignment = if (toFavourite) Alignment.CenterStart else Alignment.CenterEnd
+        contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val tint = if (toFavourite) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
+            val tint = if (fromStart) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
             Icon(
-                imageVector = when {
-                    !toFavourite -> Icons.Filled.PlaylistPlay
-                    starred -> Icons.Filled.HeartBroken
-                    else -> Icons.Filled.Favorite
-                },
+                imageVector = icon,
                 contentDescription = null,
                 tint = tint
             )
             Text(
-                text = when {
-                    !toFavourite -> "Play next"
-                    starred -> "Unfavourite"
-                    else -> "Favourite"
-                },
+                text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = tint
             )
@@ -1248,13 +1327,15 @@ internal fun SubsonicAlbum.toEntry(
     onOpen: () -> Unit,
     onPlay: () -> Unit,
     offline: Pair<Int, Int>? = null,
-    hold: ((HoldTarget) -> Unit)? = null
+    hold: ((HoldTarget) -> Unit)? = null,
+    /** Say how many songs it holds. */
+    counts: Boolean = true
 ) = CollectionEntry(
     key = "alb_$id",
     title = name,
     subtitle = artist,
     detail = offline?.let { (have, total) -> "Partly downloaded: $have of ${countOf(total, "song")}" }
-        ?: listOfNotNull(year.takeIf { it > 0 }?.toString(), "${countOf(songCount, "track")}", genre.takeIf { it.isNotBlank() }).joinToString(" • "),
+        ?: listOfNotNull(year.takeIf { it > 0 }?.toString(), countOf(songCount, "track").takeIf { counts }, genre.takeIf { it.isNotBlank() }).joinToString(" • "),
     coverArtUrl = coverArtUrl,
     seedHex = paletteSeedHex,
     accentHex = accentHex,
@@ -1275,11 +1356,12 @@ internal fun SubsonicPlaylist.toEntry(
     onOpen: () -> Unit,
     onPlay: () -> Unit,
     onDelete: (() -> Unit)?,
-    hold: ((HoldTarget) -> Unit)? = null
+    hold: ((HoldTarget) -> Unit)? = null,
+    counts: Boolean = true
 ) = CollectionEntry(
     key = "pl_$id",
     title = name,
-    subtitle = "${countOf(trackIds.size, "track")} • ${sourceLabel(serverName)}",
+    subtitle = listOfNotNull(countOf(trackIds.size, "track").takeIf { counts }, sourceLabel(serverName)).joinToString(" • "),
     detail = comment,
     coverArtUrl = coverArtUrl.ifBlank {
         trackIds.firstNotNullOfOrNull { trackMap[it]?.coverArtUrl?.takeIf(String::isNotBlank) }.orEmpty()
@@ -1419,7 +1501,11 @@ fun LibraryCollectionScreen(
     genres: List<SubsonicGenre>,
     folders: List<SubsonicFolder>,
     activeTab: LibraryFilterTab,
-    visibleTabs: List<LibraryFilterTab> = LibraryFilterTab.entries,
+    /** The row at the top, in order: lists shown here, and pages of their own opened from here. */
+    shortcuts: List<LibraryShortcut> = LibraryOptions().tabs,
+    /** Only the artists, as a page of its own: their number stands where the tabs would. */
+    artistsOnly: Boolean = false,
+    onOpenPage: (String) -> Unit = {},
     scrollToTopSignal: Int = 0,
     viewMode: LibraryViewMode = LibraryViewMode.LIST,
     sortOption: LibrarySortOption = LibrarySortOption.NAME_ASC,
@@ -1593,13 +1679,13 @@ fun LibraryCollectionScreen(
         return
     }
 
+    var customizing by remember { mutableStateOf(false) }
+    if (customizing) CustomizePageSheet(CustomPage.LIBRARY) { customizing = false }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // Tiles: three across on phones, more on wide screens (Cards are always two).
-        val gridCols = when {
-            maxWidth >= 900.dp -> 6
-            maxWidth >= 580.dp -> 4
-            else -> 3
-        }
+        // Tiles: three across on phones, more on wide screens, or as many as asked for (Cards are always two).
+        val gridCols = tileColumns(maxWidth)
+        val counts = LocalStyleSpec.current.pages.lists.counts
+        val gap = LocalStyleSpec.current.pages.library.spacing.factor
 
         val libraryListState = rememberLazyListState()
         ScrollToTopOnSignal(libraryListState, scrollToTopSignal)
@@ -1611,7 +1697,7 @@ fun LibraryCollectionScreen(
                 .fillMaxSize()
                 .testTag("library_collection_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactList) 2.dp else 12.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompactList) 2.dp else 12.dp * gap)
         ) {
         // Clean Single-Row Header: Category Pills + 3-Dot View Mode Icon Menu
         item {
@@ -1635,14 +1721,20 @@ fun LibraryCollectionScreen(
                             )
                         }
                 ) {
-                    if (visibleTabs.size == 1) item {
+                    if (artistsOnly) item {
                         Text(
                             text = "${countOf(artists.size, "artist")}",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    else items(visibleTabs) { tab ->
+                    else items(shortcuts, key = { it.key }) { shortcut ->
+                        if (!shortcut.isList) {
+                            val page = NavigationEntries.getValue(shortcut.key)
+                            LibraryPagePill(page) { onOpenPage(page.id) }
+                            return@items
+                        }
+                        val tab = LibraryFilterTab.valueOf(shortcut.name)
                         val selected = tab == activeTab
                         val bg by animateColorAsState(
                             if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1694,6 +1786,7 @@ fun LibraryCollectionScreen(
                 }
 
                 ViewModeMenuButton(
+                    onCustomize = if (!artistsOnly && LocalPageEditor.current != null) ({ customizing = true }) else null,
                     viewMode = effectiveViewMode,
                     onSetViewMode = onSetViewMode,
                     sortOptions = availableSortOptions,
@@ -1707,7 +1800,7 @@ fun LibraryCollectionScreen(
 
         when (activeTab) {
             LibraryFilterTab.ALBUMS -> collectionEntries(
-                sortedAlbums.map { album -> album.toEntry({ onOpenAlbum(album.id) }, { onPlayAlbum(album.id, false) }, partialAlbums[album.id], hold) },
+                sortedAlbums.map { album -> album.toEntry({ onOpenAlbum(album.id) }, { onPlayAlbum(album.id, false) }, partialAlbums[album.id], hold, counts) },
                 effectiveViewMode, gridCols
             )
 
@@ -1719,7 +1812,7 @@ fun LibraryCollectionScreen(
                     CollectionEntry(
                         key = "art_${artist.id}_${artist.name}",
                         title = artist.name,
-                        subtitle = "${countOf(artist.albumCount, "album")} • ${countOf(artist.trackCount, "track")}",
+                        subtitle = if (counts) "${countOf(artist.albumCount, "album")} • ${countOf(artist.trackCount, "track")}" else "",
                         detail = artist.genre,
                         coverArtUrl = artist.coverArtUrl.ifBlank { fallbackUrl },
                         seedHex = artist.paletteSeedHex,
@@ -1785,7 +1878,8 @@ fun LibraryCollectionScreen(
                             onOpen = { onPlayPlaylist(pl) },
                             onPlay = { onPlayPlaylist(pl) },
                             onDelete = if (pl.readOnly) null else ({ pendingDelete = pl }),
-                            hold = hold
+                            hold = hold,
+                            counts = counts
                         )
                     },
                     effectiveViewMode, gridCols
@@ -1797,7 +1891,7 @@ fun LibraryCollectionScreen(
                     CollectionEntry(
                         key = "gen_${genre.name}",
                         title = genre.name,
-                        subtitle = "${countOf(genre.trackCount, "track")} • ${countOf(genre.albumCount, "album")}",
+                        subtitle = if (counts) "${countOf(genre.trackCount, "track")} • ${countOf(genre.albumCount, "album")}" else "",
                         seedHex = genre.paletteSeedHex,
                         accentHex = genre.accentHex,
                         artStyleIndex = genre.artStyleIndex,
@@ -1823,7 +1917,7 @@ fun LibraryCollectionScreen(
                         key = "fold_${folder.path}",
                         title = folder.displayName,
                         subtitle = folder.path,
-                        detail = "${folder.tracks.size} audio files",
+                        detail = if (counts) "${folder.tracks.size} audio files" else "",
                         seedHex = folder.paletteSeedHex,
                         accentHex = folder.accentHex,
                         coverArtUrl = folder.tracks.firstOrNull()?.coverArtUrl.orEmpty(),
@@ -1985,7 +2079,9 @@ fun AlbumDetailSubScreen(
     val shell = LocalPageBackdrop.current
     val ownHaze = rememberHazeState()
     val haze = shell?.haze ?: ownHaze
-    val onCover = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && album.coverArtUrl.isNotBlank()
+    val page = LocalStyleSpec.current.pages.album
+    val onCover = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && album.coverArtUrl.isNotBlank() && page.backdrop != AlbumBackdrop.PLAIN
+    var customizing by remember { mutableStateOf(false) }
     if (shell != null) {
         // This page's own entry, kept current while it is composed and dropped when it leaves,
         // whichever other album pages come and go around it.
@@ -1995,8 +2091,13 @@ fun AlbumDetailSubScreen(
     }
     val scheme = MaterialTheme.colorScheme
     val glassTint = glassTint()
+    // The banner runs up behind the top bar, with the bar and these buttons standing on the cover.
+    val banner = page.header == AlbumHeader.BANNER
+    val bannerHaze = rememberHazeState()
+    val topRoom = LocalTopBarRoom.current
+    val listState = rememberLazyListState()
     val glassButton = if (onCover) Modifier.hazeEffect(
-        haze,
+        if (banner) bannerHaze else haze,
         HazeStyle(backgroundColor = scheme.background, tint = HazeTint(glassTint), blurRadius = 24.dp, noiseFactor = 0.04f)
     ) else Modifier
     val glassRim = if (onCover) glassRim() else null
@@ -2014,15 +2115,16 @@ fun AlbumDetailSubScreen(
             .testTag("album_page_backdrop")
     )
     LazyColumn(
-        modifier = Modifier
+        state = listState,
+        modifier = (if (banner) Modifier.underTopBar(topRoom).dissolveUnderBar(listState, topRoom) else Modifier)
             .fillMaxSize()
             .testTag("album_detail_subscreen"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (banner) 0.dp else 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         item {
-            Column {
-            Row(
+            val buttons = @Composable { modifier: Modifier -> Row(
+                modifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -2039,7 +2141,36 @@ fun AlbumDetailSubScreen(
                 }
                 // The album's name is in the header just below; only back and download up here.
                 Spacer(modifier = Modifier.weight(1f))
+                if (LocalPageEditor.current != null) ExpressiveBounceIconButton(
+                    onClick = { customizing = true },
+                    size = 46.dp,
+                    containerColor = glassButtonColor,
+                    contentColor = glassIconColor,
+                    backdrop = glassButton,
+                    border = glassRim,
+                    modifier = Modifier.testTag("album_customize_button")
+                ) { Icon(Icons.Filled.Tune, contentDescription = "Customize album pages") }
                 val downloadActions = LocalTrackActions.current
+                if (page.favouriteButton && downloadActions != null && tracks.isNotEmpty()) {
+                    // An album is the songs on it: its heart is full once every one of them is a favourite.
+                    val all = tracks.all { it.starred }
+                    ExpressiveBounceIconButton(
+                        onClick = { downloadActions.setFavourite(tracks, !all) },
+                        active = all,
+                        size = 46.dp,
+                        containerColor = glassButtonColor,
+                        contentColor = if (all) scheme.primary else glassIconColor,
+                        backdrop = glassButton,
+                        border = glassRim,
+                        modifier = Modifier.testTag("album_favourite_button")
+                    ) {
+                        FavouriteHeartIcon(
+                            starred = all,
+                            contentDescription = if (all) "Remove every song from favourites" else "Favourite every song",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
                 val downloads = LocalDownloads.current
                 // The album's songs as one download: the cloud becomes a spinner, then a ring that
                 // fills song by song, then the done cloud.
@@ -2065,16 +2196,26 @@ fun AlbumDetailSubScreen(
                         modifier = Modifier.testTag("album_detail_download_button")
                     ) { content() }
                 }
-            }
+            } }
+            if (banner) Box(Modifier.padding(bottom = 12.dp)) {
+                AlbumBannerHeader(album, page, onCover, bannerHaze, onPlayAll, onShuffleAll)
+                buttons(Modifier.belowTopBar(topRoom).padding(top = 8.dp))
+            } else Column {
+            buttons(Modifier)
             Box(Modifier.padding(top = 12.dp, bottom = 12.dp)) {
-                FeaturedAlbumHeroCard(
-                    album = album,
-                    featured = false,
-                    onOpenAlbum = {},
-                    onPlayAlbum = onPlayAll,
-                    onShuffleAlbum = onShuffleAll,
-                    glass = if (onCover) haze else null
-                )
+                when (page.header) {
+                    AlbumHeader.CARD -> FeaturedAlbumHeroCard(
+                        album = album,
+                        featured = false,
+                        onOpenAlbum = {},
+                        onPlayAlbum = onPlayAll,
+                        onShuffleAlbum = onShuffleAll,
+                        glass = if (onCover) haze else null,
+                        page = page
+                    )
+                    AlbumHeader.POSTER -> AlbumPosterHeader(album, page, onCover, onPlayAll, onShuffleAll)
+                    AlbumHeader.BANNER -> Unit
+                }
             }
             }
         }
@@ -2093,13 +2234,14 @@ fun AlbumDetailSubScreen(
                 onRemoveDownload = { onRemoveDownload(track.id) },
                 onPlayNext = { onPlayTrackNext(track) },
                 onAddToQueue = { onAddTrackToQueue(track) },
-                trackNumber = track.trackNumber
+                trackNumber = if (page.numbers) track.trackNumber else null
             )
         }
 
         item { Spacer(modifier = Modifier.height(150.dp)) }
     }
     }
+    if (customizing) CustomizePageSheet(CustomPage.ALBUM) { customizing = false }
 }
 
 
@@ -2245,7 +2387,9 @@ fun PlaylistsCollectionScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (maxWidth >= 580.dp) 4 else 3
+        val columns = tileColumns(maxWidth, most = 4)
+        val counts = LocalStyleSpec.current.pages.lists.counts
+        val gap = LocalStyleSpec.current.pages.library.spacing.factor
         val listState = rememberLazyListState()
         ScrollToTopOnSignal(listState, scrollToTopSignal)
         LazyColumn(
@@ -2254,7 +2398,7 @@ fun PlaylistsCollectionScreen(
                 .fillMaxSize()
                 .testTag("playlists_screen_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (viewMode == LibraryViewMode.COMPACT_LIST) 2.dp else 12.dp)
+            verticalArrangement = Arrangement.spacedBy(if (viewMode == LibraryViewMode.COMPACT_LIST) 2.dp else 12.dp * gap)
         ) {
             item(key = "playlists_header") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2300,7 +2444,8 @@ fun PlaylistsCollectionScreen(
                         onOpen = { onOpenPlaylist(pl.id) },
                         onPlay = { onPlayPlaylist(pl, null) },
                         onDelete = if (pl.readOnly) null else ({ pendingDelete = pl }),
-                        hold = hold
+                        hold = hold,
+                        counts = counts
                     )
                 },
                 viewMode, columns
@@ -3051,6 +3196,26 @@ private fun LyricMatchRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+/** A page that isn't on the navigation bar, opened from Library's top row. */
+@Composable
+private fun LibraryPagePill(page: ExpressiveNavItem<String>, onOpen: () -> Unit) {
+    SpringPressableSurface(
+        onClick = onOpen,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        cornerRadius = 22.dp,
+        modifier = Modifier.height(48.dp).testTag("library_page_${page.id}")
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(page.selectedIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Text(page.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

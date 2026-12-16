@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import io.github.roggzuay.ondalune.data.model.AppFont
 import io.github.roggzuay.ondalune.data.model.AppThemeMode
 import io.github.roggzuay.ondalune.data.model.CornerStylePreset
+import io.github.roggzuay.ondalune.data.model.MotionStyle
+import io.github.roggzuay.ondalune.data.model.ThemePalette
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
@@ -161,13 +163,16 @@ fun cornerShape(radius: Dp) = RoundedCornerShape(radius * LocalCornerScale.curre
  *
  * With no [seedHex] it is the app's own scheme: the phone's Material You colours (Ondalune's coral
  * before Android 12). With one it is painted from a picture: the playing cover for the player, or
- * an artist's portrait for their page.
+ * an artist's portrait for their page. [palette] and [contrast] shape a scheme made from a seed;
+ * the phone's own colours stay as they are.
  */
 fun buildOndaluneColorScheme(
     context: Context,
     seedHex: String?,
     isDark: Boolean,
-    isAmoled: Boolean
+    isAmoled: Boolean,
+    palette: ThemePalette = ThemePalette.VIBRANT,
+    contrast: Double = 0.0
 ): ColorScheme {
     if (seedHex == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val system = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -180,7 +185,8 @@ fun buildOndaluneColorScheme(
         isAmoled = isAmoled,
         // A grey seed means black-and-white artwork: every style except Monochrome would
         // invent a colour for it (grey's hue is 0, so it came out red/pink).
-        style = if (seed.isNeutral()) PaletteStyle.Monochrome else OndaluneStyle.paletteStyle,
+        style = if (seed.isNeutral()) PaletteStyle.Monochrome else palette.toPaletteStyle(),
+        contrastLevel = contrast,
         specVersion = ColorSpec.SpecVersion.SPEC_2025
     )
 }
@@ -227,6 +233,21 @@ fun resolveDynamicSurfacePalette(
 
 private fun colorToHex(color: Color): String = "#%06X".format(color.toArgb() and 0xFFFFFF)
 
+/** [buildOndaluneColorScheme], built again only when something it is made from changes. */
+@Composable
+fun rememberSeededScheme(
+    seedHex: String?,
+    isDark: Boolean,
+    isAmoled: Boolean,
+    palette: ThemePalette,
+    contrast: Float
+): ColorScheme {
+    val context = LocalContext.current
+    return remember(seedHex, isDark, isAmoled, palette, contrast) {
+        buildOndaluneColorScheme(context, seedHex, isDark, isAmoled, palette, contrast.toDouble())
+    }
+}
+
 /**
  * Material 3 Expressive theme: Material You color for the app, a picture's color for the player and artist pages,
  * expressive spring motion (standard when the system asks for reduced motion), emphasized type,
@@ -243,6 +264,10 @@ fun OndaluneExpressiveTheme(
     cornerStylePreset: CornerStylePreset = CornerStylePreset.EXPRESSIVE_ROUNDED,
     headerFont: AppFont = AppFont.AUTO,
     bodyFont: AppFont = AppFont.AUTO,
+    spec: StyleSpec = OndaluneStyle,
+    motionStyle: MotionStyle = MotionStyle.EXPRESSIVE,
+    palette: ThemePalette = ThemePalette.VIBRANT,
+    contrast: Float = 0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -252,13 +277,12 @@ fun OndaluneExpressiveTheme(
         AppThemeMode.DARK, AppThemeMode.AMOLED -> true
         AppThemeMode.LIGHT -> false
     }
-    val spec = OndaluneStyle
     val isAmoled = themeMode == AppThemeMode.AMOLED || (spec.pureBlack && isDark)
 
     val standard = spec.standardShapes
     // Applied instantly: animating the scheme recomposed every color reader on every frame of the
     // fade, which was the stutter on track change. The artwork crossfade carries the transition.
-    val targetScheme = remember(seedHex, isDark, isAmoled) { buildOndaluneColorScheme(context, seedHex, isDark, isAmoled) }
+    val targetScheme = rememberSeededScheme(seedHex, isDark, isAmoled, palette, contrast)
     // Only a change of [transitionKey] (an artist page taking over the colours, or giving them
     // back) fades, for 380 ms; it happens without playback starting at the same time.
     val fade = remember { SchemeFade(targetScheme, transitionKey) }
@@ -267,9 +291,10 @@ fun OndaluneExpressiveTheme(
         val animate = fade.key != transitionKey && !isSystemReducedMotionEnabled(context)
         fade.from = if (animate) fade.shown else targetScheme
         fade.to = targetScheme
-        fade.key = transitionKey
         fade.pending = animate
     }
+    // Kept even when the colours stay the same, or the next cover would fade on a change long past.
+    fade.key = transitionKey
     LaunchedEffect(targetScheme) {
         if (fade.pending) {
             progress.snapTo(0f)
@@ -317,7 +342,7 @@ fun OndaluneExpressiveTheme(
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            motionScheme = if (reducedMotion) MotionScheme.standard() else MotionScheme.expressive(),
+            motionScheme = if (reducedMotion || motionStyle == MotionStyle.CALM) MotionScheme.standard() else MotionScheme.expressive(),
             shapes = resolvedShapes,
             typography = typography,
             content = content

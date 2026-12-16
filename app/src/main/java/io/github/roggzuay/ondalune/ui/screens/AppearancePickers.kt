@@ -51,7 +51,7 @@ import io.github.roggzuay.ondalune.data.model.AppFont
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import io.github.roggzuay.ondalune.ui.theme.colors
-import io.github.roggzuay.ondalune.ui.theme.ArtShape
+import io.github.roggzuay.ondalune.data.model.ArtShape
 import io.github.roggzuay.ondalune.data.model.AppIconPreviewFrameShape
 import io.github.roggzuay.ondalune.data.model.AppIconVariant
 import io.github.roggzuay.ondalune.ui.components.OndaluneBrandEmblem

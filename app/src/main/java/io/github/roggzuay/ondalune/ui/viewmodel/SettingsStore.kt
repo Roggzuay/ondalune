@@ -1,6 +1,16 @@
 package io.github.roggzuay.ondalune.ui.viewmodel
 
 import android.content.SharedPreferences
+import io.github.roggzuay.ondalune.data.model.NavigationLayout
+import io.github.roggzuay.ondalune.data.model.AppColorSource
+import io.github.roggzuay.ondalune.data.model.ArtShape
+import io.github.roggzuay.ondalune.data.model.ColorSeedPattern
+import io.github.roggzuay.ondalune.data.model.HeroLayout
+import io.github.roggzuay.ondalune.data.model.HeroShapeSet
+import io.github.roggzuay.ondalune.data.model.HeroVariety
+import io.github.roggzuay.ondalune.data.model.MotionStyle
+import io.github.roggzuay.ondalune.data.model.NowPlayingRow
+import io.github.roggzuay.ondalune.data.model.ThemePalette
 import io.github.roggzuay.ondalune.data.model.AppFont
 import io.github.roggzuay.ondalune.data.repository.LibrarySyncWorker
 import io.github.roggzuay.ondalune.data.model.AppIconVariant
@@ -11,6 +21,8 @@ import io.github.roggzuay.ondalune.data.model.DownloadSpeedLimit
 import io.github.roggzuay.ondalune.data.model.HomeSection
 import io.github.roggzuay.ondalune.data.model.LibrarySortOption
 import io.github.roggzuay.ondalune.data.model.LibraryViewMode
+import io.github.roggzuay.ondalune.data.look.PageOptionFields
+import io.github.roggzuay.ondalune.data.model.PageOptions
 import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
 import io.github.roggzuay.ondalune.data.model.PlayerCustomizationSettings
 import io.github.roggzuay.ondalune.data.model.CrossfeedLevel
@@ -80,6 +92,12 @@ class SettingsStore(private val prefs: SharedPreferences) {
         return defaultTabs
     }
 
+    fun setPages(transform: (PageOptions) -> PageOptions) = update { it.copy(pages = transform(it.pages)) }
+
+    fun setCodecBadgesInLists(enabled: Boolean) = update { it.copy(showCodecBadgesInLists = enabled) }
+
+    fun setNavigationLayout(layout: NavigationLayout) = update { it.copy(navigationLayout = layout.sanitized()) }
+
     fun setDockStyle(style: DockStyle) {
         update { it.copy(dockStyle = style) }
     }
@@ -87,6 +105,50 @@ class SettingsStore(private val prefs: SharedPreferences) {
     fun setHeaderFont(font: AppFont) = update { it.copy(headerFont = font) }
 
     fun setBodyFont(font: AppFont) = update { it.copy(bodyFont = font) }
+
+    /** Picks the app's colour, as #RRGGBB, and switches the app to it. Anything else is ignored. */
+    fun setColorSeed(hex: String) {
+        if (!ColorSeedPattern.matches(hex)) return
+        update { it.copy(colorSeedHex = hex.uppercase(), appColorSource = AppColorSource.CUSTOM) }
+    }
+
+    fun setPaletteStyle(palette: ThemePalette) = update { it.copy(paletteStyle = palette) }
+
+    fun setContrast(contrast: Float) {
+        if (contrast.isNaN()) return
+        update { it.copy(contrast = contrast.coerceIn(-1f, 1f)) }
+    }
+
+    fun setArtShape(shape: ArtShape) = update { it.copy(artShape = shape) }
+
+    fun setRowArtShape(shape: ArtShape) = update { it.copy(rowArtShape = shape) }
+
+    fun setArtBorder(enabled: Boolean) = update { it.copy(artBorder = enabled) }
+
+    fun setStandardShapes(enabled: Boolean) = update { it.copy(standardShapes = enabled) }
+
+    fun setCardRows(enabled: Boolean) = update { it.copy(cardRows = enabled) }
+
+    fun setCardTiles(enabled: Boolean) = update { it.copy(cardTiles = enabled) }
+
+    fun setShelfPlayButtons(enabled: Boolean) = update { it.copy(shelfPlayButtons = enabled) }
+
+    fun setNowPlayingRow(row: NowPlayingRow) = update { it.copy(nowPlayingRow = row) }
+
+    fun setMonoBadges(enabled: Boolean) = update { it.copy(monoBadges = enabled) }
+
+    fun setEyebrows(enabled: Boolean) = update { it.copy(eyebrows = enabled) }
+
+    fun setMotionStyle(style: MotionStyle) = update { it.copy(motionStyle = style) }
+
+    fun setHeroLayout(layout: HeroLayout) = update { it.copy(heroLayout = layout) }
+
+    fun setHeroShapes(shapes: HeroShapeSet) = update { it.copy(heroShapes = shapes) }
+
+    fun setHeroVariety(variety: HeroVariety) = update { it.copy(heroVariety = variety) }
+
+    /** The style the current mix was given, as [io.github.roggzuay.ondalune.ui.screens.hero.encode] writes it. */
+    fun setHeroLast(deal: String) = update { it.copy(heroLast = deal) }
 
     fun setAppColorSource(source: io.github.roggzuay.ondalune.data.model.AppColorSource) =
         update { it.copy(appColorSource = source) }
@@ -238,18 +300,46 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .apply()
     }
 
+    // The look can come back from a backup or a newer version, so a value of the wrong type reads
+    // as "not set" rather than stopping the app from starting.
+    private fun storedName(key: String): String? = runCatching { prefs.getString(key, null) }.getOrNull()
+
+    private fun storedFlag(key: String, default: Boolean): Boolean =
+        runCatching { prefs.getBoolean(key, default) }.getOrDefault(default)
+
     private fun load(): PlayerCustomizationSettings {
         val defaults = PlayerCustomizationSettings()
         if (!prefs.contains("cfg_initialized")) return defaults
         return PlayerCustomizationSettings(
             appIconVariant = AppIconVariant.entries.find { it.name == prefs.getString("cfg_app_icon_variant", defaults.appIconVariant.name) } ?: defaults.appIconVariant,
             dockStyle = DockStyle.entries.find { it.name == prefs.getString("cfg_dock_style", defaults.dockStyle.name) } ?: defaults.dockStyle,
+            navigationLayout = NavigationLayout.decode(storedName("cfg_navigation_layout")),
+            pages = PageOptionFields.decode(storedName("cfg_pages")),
             themeMode = AppThemeMode.entries.find { it.name == prefs.getString("cfg_theme_mode", defaults.themeMode.name) } ?: defaults.themeMode,
             cornerStylePreset = CornerStylePreset.entries.find { it.name == prefs.getString("cfg_corner_preset", defaults.cornerStylePreset.name) } ?: defaults.cornerStylePreset,
             headerFont = AppFont.entries.find { it.name == prefs.getString("cfg_header_font", null) } ?: defaults.headerFont,
             bodyFont = AppFont.entries.find { it.name == prefs.getString("cfg_body_font", null) } ?: defaults.bodyFont,
             appColorSource = io.github.roggzuay.ondalune.data.model.AppColorSource.entries
                 .find { it.name == prefs.getString("cfg_app_color_source", null) } ?: defaults.appColorSource,
+            colorSeedHex = storedName("cfg_color_seed")?.takeIf(ColorSeedPattern::matches) ?: defaults.colorSeedHex,
+            paletteStyle = ThemePalette.entries.find { it.name == storedName("cfg_palette_style") } ?: defaults.paletteStyle,
+            contrast = runCatching { prefs.getFloat("cfg_contrast", defaults.contrast) }.getOrNull()
+                ?.takeUnless { it.isNaN() }?.coerceIn(-1f, 1f) ?: defaults.contrast,
+            artShape = ArtShape.entries.find { it.name == storedName("cfg_art_shape") } ?: defaults.artShape,
+            rowArtShape = ArtShape.entries.find { it.name == storedName("cfg_row_art_shape") } ?: defaults.rowArtShape,
+            artBorder = storedFlag("cfg_art_border", defaults.artBorder),
+            standardShapes = storedFlag("cfg_standard_shapes", defaults.standardShapes),
+            cardRows = storedFlag("cfg_card_rows", defaults.cardRows),
+            cardTiles = storedFlag("cfg_card_tiles", defaults.cardTiles),
+            shelfPlayButtons = storedFlag("cfg_shelf_play", defaults.shelfPlayButtons),
+            nowPlayingRow = NowPlayingRow.entries.find { it.name == storedName("cfg_now_playing_row") } ?: defaults.nowPlayingRow,
+            monoBadges = storedFlag("cfg_mono_badges", defaults.monoBadges),
+            eyebrows = storedFlag("cfg_eyebrows", defaults.eyebrows),
+            motionStyle = MotionStyle.entries.find { it.name == storedName("cfg_motion_style") } ?: defaults.motionStyle,
+            heroLayout = HeroLayout.entries.find { it.name == storedName("cfg_hero_layout") } ?: defaults.heroLayout,
+            heroShapes = HeroShapeSet.entries.find { it.name == storedName("cfg_hero_shapes") } ?: defaults.heroShapes,
+            heroVariety = HeroVariety.entries.find { it.name == storedName("cfg_hero_variety") } ?: defaults.heroVariety,
+            heroLast = storedName("cfg_hero_last"),
             seenDockIntro = prefs.getBoolean("cfg_seen_dock_intro", defaults.seenDockIntro),
             homeSections = prefs.getString("cfg_home_sections", "").orEmpty().split(',')
                 .mapNotNull { name -> HomeSection.entries.find { it.name == name } },
@@ -314,11 +404,31 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putBoolean("cfg_initialized", true)
             .putString("cfg_app_icon_variant", s.appIconVariant.name)
             .putString("cfg_dock_style", s.dockStyle.name)
+            .putString("cfg_navigation_layout", s.navigationLayout.encode())
+            .putString("cfg_pages", PageOptionFields.encode(s.pages))
             .putString("cfg_theme_mode", s.themeMode.name)
             .putString("cfg_corner_preset", s.cornerStylePreset.name)
             .putString("cfg_header_font", s.headerFont.name)
             .putString("cfg_body_font", s.bodyFont.name)
             .putString("cfg_app_color_source", s.appColorSource.name)
+            .putString("cfg_color_seed", s.colorSeedHex)
+            .putString("cfg_palette_style", s.paletteStyle.name)
+            .putFloat("cfg_contrast", s.contrast)
+            .putString("cfg_art_shape", s.artShape.name)
+            .putString("cfg_row_art_shape", s.rowArtShape.name)
+            .putBoolean("cfg_art_border", s.artBorder)
+            .putBoolean("cfg_standard_shapes", s.standardShapes)
+            .putBoolean("cfg_card_rows", s.cardRows)
+            .putBoolean("cfg_card_tiles", s.cardTiles)
+            .putBoolean("cfg_shelf_play", s.shelfPlayButtons)
+            .putString("cfg_now_playing_row", s.nowPlayingRow.name)
+            .putBoolean("cfg_mono_badges", s.monoBadges)
+            .putBoolean("cfg_eyebrows", s.eyebrows)
+            .putString("cfg_motion_style", s.motionStyle.name)
+            .putString("cfg_hero_layout", s.heroLayout.name)
+            .putString("cfg_hero_shapes", s.heroShapes.name)
+            .putString("cfg_hero_variety", s.heroVariety.name)
+            .putString("cfg_hero_last", s.heroLast)
             .putBoolean("cfg_seen_dock_intro", s.seenDockIntro)
             .putString("cfg_home_sections", s.homeSections.joinToString(",") { it.name })
             .putBoolean("cfg_icon_follows_theme", s.iconFollowsTheme)

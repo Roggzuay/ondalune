@@ -16,14 +16,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import io.github.roggzuay.ondalune.data.model.AppFont
+import io.github.roggzuay.ondalune.data.model.AppThemeMode
+import io.github.roggzuay.ondalune.data.model.ArtShape
 import io.github.roggzuay.ondalune.data.model.HomeSection
+import io.github.roggzuay.ondalune.data.model.NowPlayingRow
+import io.github.roggzuay.ondalune.data.model.PageOptions
+import io.github.roggzuay.ondalune.data.model.PlayerCustomizationSettings
+import io.github.roggzuay.ondalune.data.model.ThemePalette
 import com.materialkolor.PaletteStyle
-
-/**
- * Container behind the playing track's row. FIXED is the same vivid tone in light and dark mode,
- * so the row reads as a lit tile; SOFT is a translucent wash with only the title and bars in the accent.
- */
-enum class NowPlayingRow { FIXED, TONAL, TERTIARY, SOLID, SOFT }
 
 /** Fill, text colour and accent (title, bars, heart) of the playing row. */
 data class NowPlayingColors(val container: Color, val content: Color, val accent: Color)
@@ -35,9 +35,6 @@ fun NowPlayingRow.colors(scheme: ColorScheme): NowPlayingColors = when (this) {
     NowPlayingRow.SOLID -> scheme.onPrimary.let { NowPlayingColors(scheme.primary, it, it) }
     NowPlayingRow.SOFT -> NowPlayingColors(scheme.primaryContainer.copy(alpha = 0.45f), scheme.onSurface, scheme.primary)
 }
-
-/** Silhouette used to cut artwork. */
-enum class ArtShape { SQUIRCLE, ROUNDED, SQUARE, CIRCLE, PILL, FLOWER, COOKIE, CLOVER, SUNNY, PUFFY, GEM, ARCH, MIXED }
 
 /** The shapes MIXED rotates through, one per album. */
 private val MixedShapes = listOf(
@@ -76,10 +73,14 @@ data class StyleSpec(
     val pureBlack: Boolean,
     /** Shelves show a play pill beside the title. */
     val shelfPlayButtons: Boolean,
-    val defaultHome: List<HomeSection>
+    val defaultHome: List<HomeSection>,
+    /** The file type beside a song in a list. */
+    val codecBadges: Boolean = true,
+    /** What each page has been told about itself. */
+    val pages: PageOptions = PageOptions()
 )
 
-/** Ondalune's one look: wide atomic type, squircle artwork, the vivid playing-row tile. */
+/** Ondalune's own look, and what every setting starts from: wide atomic type, squircle artwork, the vivid playing-row tile. */
 val OndaluneStyle = StyleSpec(
     AppFont.UNBOUNDED, AppFont.FIGTREE, PaletteStyle.Vibrant, 1f, false,
     ArtShape.SQUIRCLE, ArtShape.SQUIRCLE, cardRows = false, nowPlayingRow = NowPlayingRow.FIXED,
@@ -93,6 +94,36 @@ val OndaluneStyle = StyleSpec(
 )
 
 val LocalStyleSpec = staticCompositionLocalOf { OndaluneStyle }
+
+fun ThemePalette.toPaletteStyle(): PaletteStyle = when (this) {
+    ThemePalette.TONAL_SPOT -> PaletteStyle.TonalSpot
+    ThemePalette.NEUTRAL -> PaletteStyle.Neutral
+    ThemePalette.VIBRANT -> PaletteStyle.Vibrant
+    ThemePalette.EXPRESSIVE -> PaletteStyle.Expressive
+    ThemePalette.RAINBOW -> PaletteStyle.Rainbow
+    ThemePalette.FRUIT_SALAD -> PaletteStyle.FruitSalad
+    ThemePalette.MONOCHROME -> PaletteStyle.Monochrome
+    ThemePalette.FIDELITY -> PaletteStyle.Fidelity
+    ThemePalette.CONTENT -> PaletteStyle.Content
+}
+
+/** The look the listener has set up. Untouched settings give exactly [OndaluneStyle]. */
+fun PlayerCustomizationSettings.styleSpec(): StyleSpec = OndaluneStyle.copy(
+    paletteStyle = paletteStyle.toPaletteStyle(),
+    standardShapes = standardShapes,
+    artShape = artShape,
+    rowArtShape = rowArtShape,
+    cardRows = cardRows,
+    nowPlayingRow = nowPlayingRow,
+    cardTiles = cardTiles,
+    artBorder = artBorder,
+    monoBadges = monoBadges,
+    eyebrows = eyebrows,
+    pureBlack = themeMode == AppThemeMode.AMOLED,
+    shelfPlayButtons = shelfPlayButtons,
+    codecBadges = showCodecBadgesInLists,
+    pages = pages
+)
 
 private val SquircleShape = RoundedCornerShape(percent = 15)
 private val RoundedArtShape = RoundedCornerShape(percent = 8)

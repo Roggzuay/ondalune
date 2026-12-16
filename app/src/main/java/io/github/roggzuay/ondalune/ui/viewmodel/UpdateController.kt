@@ -14,6 +14,7 @@ import io.github.roggzuay.ondalune.data.update.installSourceOf
 import io.github.roggzuay.ondalune.data.update.updateChecksBuiltIn
 import io.github.roggzuay.ondalune.ui.components.ReleaseNotes
 import io.github.roggzuay.ondalune.ui.components.majorMinor
+import io.github.roggzuay.ondalune.ui.components.newsOf
 import io.github.roggzuay.ondalune.ui.components.whatsNewToShow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +48,19 @@ class UpdateController(
     )
     val whatsNew: StateFlow<ReleaseNotes?> = _whatsNew.asStateFlow()
 
+    private val _whatsNewAsked = MutableStateFlow(false)
+
+    /** The news was asked for, so it shows even when the app was opened for something else. */
+    val whatsNewAsked: StateFlow<Boolean> = _whatsNewAsked.asStateFlow()
+
+    /** Shows this version's news again, from Settings. */
+    fun showWhatsNew() {
+        _whatsNewAsked.value = true
+        _whatsNew.value = newsOf(majorMinor(BuildConfig.VERSION_NAME))
+    }
+
     fun dismissWhatsNew() {
+        _whatsNewAsked.value = false
         _whatsNew.value = null
         markWhatsNewSeen()
     }

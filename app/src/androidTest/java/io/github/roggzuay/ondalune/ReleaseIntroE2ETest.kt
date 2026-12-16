@@ -91,4 +91,26 @@ class ReleaseIntroE2ETest {
         compose.waitForIdle()
         assertEquals(1, done)
     }
+
+    @Test
+    fun the25GuideShowsItsStepsOnEveryPageAndEndsOnce() {
+        val guide = releaseIntroPages("2.5")!!
+        var done = 0
+        compose.setContent {
+            OndaluneExpressiveTheme(seedHex = "#C2410C", themeMode = AppThemeMode.DARK) { ReleaseIntro("2.5", guide, { done++ }) }
+        }
+        // The Ball and Orbits pictures never stop moving, so the clock is passed by hand.
+        compose.mainClock.autoAdvance = false
+        guide.forEachIndexed { i, page ->
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithTag("release_intro_page_$i").assertIsDisplayed()
+            compose.onNodeWithText(page.title).assertIsDisplayed()
+            page.steps.forEach { compose.onNodeWithText(it).assertExists() }
+            assertEquals(0, done)
+            compose.onNodeWithTag("release_intro_continue").performClick()
+            compose.mainClock.advanceTimeBy(1_000)
+        }
+        compose.waitForIdle()
+        assertEquals(1, done)
+    }
 }

@@ -1,0 +1,76 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "fd876db8-bbe4-425a-9887-af737517465a",
+  "name": "Atomic",
+  "author": "Ondalune",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "dark",
+    "source": "custom",
+    "seed": "#2BB3A3",
+    "palette": "expressive",
+    "contrast": 0
+  },
+  "text": {
+    "header": "syne",
+    "body": "spaceGrotesk",
+    "monoBadges": true,
+    "eyebrows": false
+  },
+  "shapes": {
+    "corners": "pill",
+    "art": "gem",
+    "rowArt": "squircle",
+    "artBorder": true,
+    "standardShapes": false
+  },
+  "lists": {
+    "cardRows": false,
+    "cardTiles": true,
+    "shelfPlayButtons": false,
+    "nowPlayingRow": "fixed",
+    "codecBadges": true,
+    "centreTiles": true
+  },
+  "home": {
+    "sections": "default"
+  },
+  "hero": {
+    "layout": "orbit",
+    "shapes": "geometric",
+    "variety": "fixed"
+  },
+  "player": {
+    "background": "meshSpin",
+    "seekBar": "squiggly",
+    "remainingTime": false,
+    "formatBadge": true,
+    "starButton": true
+  },
+  "navigation": {
+    "dock": "standard",
+    "hideMiniPlayerOnScroll": true,
+    "transparency": 60
+  },
+  "feel": {
+    "motion": "expressive",
+    "haptics": true
+  },
+  "library": {
+    "spacing": "normal"
+  },
+  "album": {
+    "header": "poster",
+    "coverSize": "normal",
+    "titlePlace": "centre",
+    "boldTitle": true,
+    "backdrop": "blur",
+    "dim": 45
+  },
+  "artist": {
+    "headerHeight": 105,
+    "titlePlace": "centre",
+    "boldTitle": true
+  }
+}

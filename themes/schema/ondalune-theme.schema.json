@@ -1,0 +1,898 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ondalune.app/schema/ondalune-theme-v1.json",
+  "title": "Ondalune theme v1",
+  "$comment": "Application also enforces a16KiB UTF-8 file limit and nondecreasing navigation space fractions.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "ondalune-theme"
+    },
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "name": {
+      "$ref": "#/$defs/plainText",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "author": {
+      "$ref": "#/$defs/plainText",
+      "maxLength": 40
+    },
+    "description": {
+      "$ref": "#/$defs/plainText",
+      "maxLength": 280
+    },
+    "createdAt": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark",
+            "black"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "system",
+            "custom"
+          ]
+        },
+        "seed": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "palette": {
+          "type": "string",
+          "enum": [
+            "tonalSpot",
+            "neutral",
+            "vibrant",
+            "expressive",
+            "rainbow",
+            "fruitSalad",
+            "monochrome",
+            "fidelity",
+            "content"
+          ]
+        },
+        "contrast": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "custom"
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "seed"
+            ]
+          }
+        }
+      ]
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "type": "string",
+          "enum": [
+            "theme",
+            "system",
+            "figtree",
+            "unbounded",
+            "flexWide",
+            "robotoFlex",
+            "bricolage",
+            "syne",
+            "fraunces",
+            "spaceGrotesk",
+            "fredoka",
+            "mono"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "enum": [
+            "theme",
+            "system",
+            "figtree",
+            "unbounded",
+            "flexWide",
+            "robotoFlex",
+            "bricolage",
+            "syne",
+            "fraunces",
+            "spaceGrotesk",
+            "fredoka",
+            "mono"
+          ]
+        },
+        "monoBadges": {
+          "type": "boolean"
+        },
+        "eyebrows": {
+          "type": "boolean"
+        }
+      }
+    },
+    "shapes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "corners": {
+          "type": "string",
+          "enum": [
+            "expressive",
+            "pill",
+            "studio"
+          ]
+        },
+        "art": {
+          "type": "string",
+          "enum": [
+            "squircle",
+            "rounded",
+            "square",
+            "circle",
+            "pill",
+            "flower",
+            "cookie",
+            "clover",
+            "sunny",
+            "puffy",
+            "gem",
+            "arch",
+            "mixed"
+          ]
+        },
+        "rowArt": {
+          "type": "string",
+          "enum": [
+            "squircle",
+            "rounded",
+            "square",
+            "circle",
+            "pill",
+            "flower",
+            "cookie",
+            "clover",
+            "sunny",
+            "puffy",
+            "gem",
+            "arch",
+            "mixed"
+          ]
+        },
+        "artBorder": {
+          "type": "boolean"
+        },
+        "standardShapes": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lists": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cardRows": {
+          "type": "boolean"
+        },
+        "cardTiles": {
+          "type": "boolean"
+        },
+        "shelfPlayButtons": {
+          "type": "boolean"
+        },
+        "nowPlayingRow": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "tonal",
+            "tertiary",
+            "solid",
+            "soft"
+          ]
+        },
+        "codecBadges": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "detail": {
+          "enum": [
+            "none",
+            "duration",
+            "plays",
+            "year",
+            "genre",
+            "bpm",
+            "key",
+            "trackNumber",
+            "album"
+          ]
+        },
+        "secondDetail": {
+          "enum": [
+            "none",
+            "duration",
+            "plays",
+            "year",
+            "genre",
+            "bpm",
+            "key",
+            "trackNumber",
+            "album"
+          ]
+        },
+        "coverSize": {
+          "enum": [
+            "small",
+            "normal",
+            "large"
+          ]
+        },
+        "heart": {
+          "type": "boolean"
+        },
+        "offlineBadge": {
+          "type": "boolean"
+        },
+        "centreTiles": {
+          "type": "boolean"
+        },
+        "counts": {
+          "type": "boolean"
+        }
+      }
+    },
+    "home": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sections": {
+          "oneOf": [
+            {
+              "const": "default"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "yourMix",
+                  "mixes",
+                  "quickActions",
+                  "featured",
+                  "jumpBackIn",
+                  "recentlyAdded",
+                  "favouriteTracks",
+                  "mostPlayed",
+                  "topArtists",
+                  "recentlyPlayed",
+                  "rediscover",
+                  "soundProfiles"
+                ]
+              }
+            }
+          ]
+        },
+        "rows": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mixes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "jumpBackIn": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "recentlyAdded": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "favouriteTracks": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "mostPlayed": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "topArtists": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "recentlyPlayed": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "rediscover": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            },
+            "soundProfiles": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "type": "integer",
+                  "minimum": 4,
+                  "maximum": 30
+                },
+                "size": {
+                  "enum": [
+                    "small",
+                    "normal",
+                    "large"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "quickActions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "history",
+              "lastAdded",
+              "mostPlayed",
+              "shuffle",
+              "makeMix",
+              "favourites",
+              "rediscover",
+              "recentAlbums"
+            ]
+          }
+        }
+      }
+    },
+    "hero": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layout": {
+          "type": "string",
+          "enum": [
+            "scatter",
+            "orbit",
+            "stack",
+            "mosaic",
+            "bloom",
+            "skyline",
+            "duo",
+            "confetti"
+          ]
+        },
+        "shapes": {
+          "type": "string",
+          "enum": [
+            "classic",
+            "petals",
+            "spiky",
+            "geometric",
+            "pixel",
+            "mixed"
+          ]
+        },
+        "variety": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "eachMix"
+          ]
+        }
+      }
+    },
+    "player": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "type": "string",
+          "enum": [
+            "artworkGlow",
+            "meshSpin",
+            "comic",
+            "ripple",
+            "artworkReactive",
+            "tide",
+            "lava",
+            "orbits",
+            "stardust"
+          ]
+        },
+        "seekBar": {
+          "type": "string",
+          "enum": [
+            "squiggly",
+            "linear"
+          ]
+        },
+        "remainingTime": {
+          "type": "boolean"
+        },
+        "formatBadge": {
+          "type": "boolean"
+        },
+        "starButton": {
+          "type": "boolean"
+        }
+      }
+    },
+    "navigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dock": {
+          "type": "string",
+          "enum": [
+            "floating",
+            "standard",
+            "ball"
+          ]
+        },
+        "hideMiniPlayerOnScroll": {
+          "type": "boolean"
+        },
+        "buttons": {
+          "description": "The bar's icons from left to right. They share the bar evenly.",
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 6,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "home",
+                  "library",
+                  "favourites",
+                  "playlists",
+                  "artists",
+                  "search",
+                  "settings"
+                ]
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "home"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "library"
+                  }
+                }
+              ]
+            },
+            {
+              "$comment": "Made by 2.4.0 to 2.4.2. Only the order is used.",
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "enum": [
+                      "home",
+                      "library",
+                      "favourites",
+                      "playlists",
+                      "artists"
+                    ]
+                  },
+                  "space": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "space"
+                ]
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": "home"
+                      }
+                    }
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": "library"
+                      }
+                    }
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": "favourites"
+                      }
+                    }
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": "playlists"
+                      }
+                    }
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": "artists"
+                      }
+                    }
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                }
+              ]
+            }
+          ]
+        },
+        "labels": {
+          "enum": [
+            "always",
+            "selected",
+            "never"
+          ]
+        },
+        "transparency": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "railOnRight": {
+          "type": "boolean"
+        },
+        "searchButton": {
+          "type": "boolean"
+        }
+      }
+    },
+    "feel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "motion": {
+          "type": "string",
+          "enum": [
+            "expressive",
+            "calm"
+          ]
+        },
+        "haptics": {
+          "type": "boolean"
+        }
+      }
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tabs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "albums",
+              "genres",
+              "folders",
+              "songs",
+              "artists",
+              "playlists",
+              "favourites"
+            ]
+          },
+          "contains": {
+            "enum": [
+              "albums",
+              "genres",
+              "folders",
+              "songs"
+            ]
+          }
+        },
+        "columnsPortrait": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "columnsLandscape": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "spacing": {
+          "enum": [
+            "tight",
+            "normal",
+            "airy"
+          ]
+        }
+      }
+    },
+    "album": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "enum": [
+            "card",
+            "poster",
+            "banner"
+          ]
+        },
+        "coverSize": {
+          "enum": [
+            "small",
+            "normal",
+            "large"
+          ]
+        },
+        "titlePlace": {
+          "enum": [
+            "start",
+            "centre"
+          ]
+        },
+        "boldTitle": {
+          "type": "boolean"
+        },
+        "backdrop": {
+          "enum": [
+            "blur",
+            "sharp",
+            "plain"
+          ]
+        },
+        "dim": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "favouriteButton": {
+          "type": "boolean"
+        },
+        "numbers": {
+          "type": "boolean"
+        }
+      }
+    },
+    "artist": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headerHeight": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 130
+        },
+        "titlePlace": {
+          "enum": [
+            "start",
+            "centre"
+          ]
+        },
+        "boldTitle": {
+          "type": "boolean"
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "latest",
+              "popular",
+              "albums",
+              "singles",
+              "similar",
+              "about"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name"
+  ],
+  "$defs": {
+    "plainText": {
+      "description": "No control, bidi or invisible characters (zero-width joiner and non-joiner and the emoji variation selectors are allowed), no < or >, no URLs. Length is counted in code points.",
+      "type": "string",
+      "not": {
+        "pattern": "[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u200B\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF<>]|[A-Za-z][A-Za-z0-9+.\\-]*://|[Ww][Ww][Ww]\\."
+      }
+    }
+  }
+}

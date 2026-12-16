@@ -84,7 +84,11 @@ class LaunchRouteE2ETest {
         assumeFalse("the intro is off under reduced motion", isSystemReducedMotionEnabled(context))
         OndaluneLaunchIntroTracker.resetForTesting()
         val icon = Intent.makeMainActivity(android.content.ComponentName(context, MainActivity::class.java))
-        val states = introStates {
+        val reveals = java.util.Collections.synchronizedList(mutableListOf<Float>())
+        val revealWatch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            androidx.compose.runtime.snapshotFlow { OndaluneLaunchIntroTracker.homeReveal }.collect { reveals += it }
+        }
+        val states = try { introStates {
             ActivityScenario.launch<MainActivity>(icon).use {
                 waitForApp()
                 compose.waitUntil(10_000L) { !OndaluneLaunchIntroTracker.playing.value }
@@ -95,8 +99,11 @@ class LaunchRouteE2ETest {
                 waitForApp()
                 assertFalse(OndaluneLaunchIntroTracker.playing.value)
             }
-        }
+        } } finally { revealWatch.cancel() }
         assertEquals("played exactly once: $states", 1, states.count { it })
+        assertTrue("Home waits behind the splash: $reveals", reveals.any { it == 0f })
+        assertTrue("Home arrives while the intro leaves: $reveals", reveals.any { it > 0f && it < 1f })
+        assertEquals(1f, OndaluneLaunchIntroTracker.homeReveal)
         assertFalse(OndaluneLaunchIntroTracker.straightToDestination.value)
     }
 
