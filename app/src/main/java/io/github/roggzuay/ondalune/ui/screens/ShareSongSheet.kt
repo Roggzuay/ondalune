@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -112,7 +113,7 @@ fun ShareSongSheet(
             }
 
             Text(
-                text = "The picture is made on this phone and handed to Android's share sheet. " +
+                text = "The picture is made on this $deviceWord and handed to Android's share sheet. " +
                     "Ondalune sends it nowhere by itself.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -144,7 +145,7 @@ fun ShareSongSheet(
                             }
                             runCatching {
                                 context.startActivity(Intent.createChooser(send, "Share this song"))
-                            }.onFailure { onFailed("Nothing on this phone can share a picture") }
+                            }.onFailure { onFailed("Nothing on this $deviceWord can share a picture") }
                             onClose()
                         }
                     },

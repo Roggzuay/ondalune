@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,8 @@ import androidx.compose.foundation.layout.heightIn
 import io.github.roggzuay.ondalune.data.update.InstallSource
 
 /** What a major or minor release (1.1, 2.0) tells people the first time they open it. */
-data class ReleaseNotes(val version: String, val items: List<String>)
+/** [pages] are shown one by one when there are any, [items] as a list when not. */
+data class ReleaseNotes(val version: String, val items: List<String>, val pages: List<ReleaseIntroPage>? = null)
 
 /**
  * Notes per major.minor version. Patch releases (1.1.1) have none and never interrupt anyone.
@@ -129,7 +131,7 @@ private val releaseNotes = mapOf(
 /** The picture on a page of a release's intro. */
 enum class IntroArt {
     YOUTUBE_LIBRARY, CATALOG_SEARCH, STREAM_ONLY, YOUTUBE_SIGN_IN, REPORT, ICON,
-    THEMES, REMIX, NAVIGATION, BALL, PAGES, ORBITS, SONGS
+    THEMES, REMIX, NAVIGATION, BALL, PAGES, ORBITS, SONGS, TABLET
 }
 
 /**
@@ -154,7 +156,9 @@ data class YouTubeSignInState(val signedIn: Boolean = false, val signingIn: Bool
  */
 fun releaseIntroPages(
     version: String,
-    youTube: Boolean = io.github.roggzuay.ondalune.ytm.YouTubeMusic.AVAILABLE
+    youTube: Boolean = io.github.roggzuay.ondalune.ytm.YouTubeMusic.AVAILABLE,
+    tablet: Boolean = false,
+    since: String? = null
 ): List<ReleaseIntroPage>? = when (version) {
     "2.2" -> buildList {
         if (youTube) {
@@ -205,62 +209,87 @@ fun releaseIntroPages(
             )
         )
     }
-    "2.5" -> listOf(
-        ReleaseIntroPage(
-            IntroArt.THEMES, "Make Ondalune yours",
-            "Six themes change the colours, shapes, lists and Home in one tap. Your own choices stay until you pick one.",
-            steps = listOf("Open Settings → Appearance.", "Tap a theme at the top. Undo puts your look back.", "Save look, at the end of the row, keeps your own. Share it from its menu.")
-        ),
-        ReleaseIntroPage(
-            IntroArt.REMIX, "Spin a new look",
-            "Remix deals a whole look like a fruit machine, with parts that suit each other.",
-            steps = listOf("In Settings → Appearance, tap Remix a new look.", "Tap Spin. Lock the reels you like and spin the rest.", "Tap Use this look. Undo is there if you change your mind.")
-        ),
-        ReleaseIntroPage(
-            IntroArt.NAVIGATION, "Your icons, your order",
-            "Home in the middle, Favourites on the left: the navigation bar shows what you want, where you want it.",
-            steps = listOf("Open Settings → Appearance → Navigation bar.", "Drag an icon to its place.", "Add or take off icons below, from three to six.")
-        ),
-        ReleaseIntroPage(
-            IntroArt.BALL, "A navigation bar that rolls away",
-            "Ball is a new bar style: a small glass ball in the corner, so your music has the rest of the screen.",
-            steps = listOf("In Settings → Appearance → Navigation bar, choose Ball.", "Tap the ball and the bar rolls out to the left.", "Choose a page, or tap anywhere else, and it rolls up again.")
-        ),
-        ReleaseIntroPage(
-            IntroArt.PAGES, "Covers right up to the top",
-            "Artist portraits, and album covers with the Banner header, start at the top edge of the screen and melt into a blur of their own colours.",
-            steps = listOf("Open an album or an artist.", "Tap the sliders button at the top right.", "Change anything there. On an album, try Banner.")
-        ),
-        ReleaseIntroPage(
-            IntroArt.ORBITS, "See what plays next",
-            "In the Orbits background the next song's cover is the ball in the middle, and the two after it circle it like comets. Tide, Lava lamp and Stardust are new too.",
-            steps = listOf("Open Settings → Appearance → Player background.", "Choose Orbits.", "Play something and open the full player.")
-        ),
-        ReleaseIntroPage(
-            IntroArt.SONGS, "Songs, your way",
-            "Pick what each song row shows, and what a tap, a hold and each swipe do.",
-            steps = listOf("For the rows: Settings → Appearance → Lists.", "For the gestures: Settings → Appearance → Taps and swipes.", "To read these pages again: Settings → What's new in 2.5.")
-        )
-    )
+    // 2.5.1 added the tablet's page; the rest is for whoever comes from before 2.5.
+    "2.5" -> listOf(tabletPage).filter { tablet && isBefore(since, "2.5.1") } + lookGuide.filter { isBefore(since, "2.5") }
     else -> null
-}
+}?.ifEmpty { null }
+
+private val tabletPage = ReleaseIntroPage(
+    IntroArt.TABLET, "Room to spread out",
+    "Studio fits your playlists, the page and the queue on one screen. Gallery gives covers the full width. Listening leaves the player open while you browse.",
+    steps = listOf("Go to Settings → Appearance → Tablet layout.", "Pick Studio, Gallery or Listening. Classic brings back what you had.", "Only want one thing different? Tap that part of the little screen.")
+)
+
+/** What 2.5 brought: how the app looks, and where to change it. */
+private val lookGuide = listOf(
+    ReleaseIntroPage(
+        IntroArt.THEMES, "Six looks to try on",
+        "Each one repaints the whole app, from the colours to the corners of your covers. Doesn't suit you? Tap Undo and forget it happened.",
+        steps = listOf("Go to Settings → Appearance. The themes are first.", "Tap one, then go and look around.", "Found yours? Save look keeps it. The ⋮ on its card has Share, for a friend.")
+    ),
+    ReleaseIntroPage(
+        IntroArt.REMIX, "Feeling lucky?",
+        "Remix is a slot machine for looks. Some spins are lovely and some are a bit much, so every one of them can be undone.",
+        steps = listOf("Go to Settings → Appearance → Remix a new look.", "Tap Spin. Lock the reels you like and go again.", "Tap Use this look when you land on a good one.")
+    ),
+    ReleaseIntroPage(
+        IntroArt.NAVIGATION, "Put Home under your thumb",
+        "The bar takes three to six icons in whatever order you like. Take Playlists off and it waits for you at the top of Library.",
+        steps = listOf("Go to Settings → Appearance → Navigation bar.", "Drag the icons around until it feels right.", "Tap an icon and then Take off to send it away. The Add buttons bring it back.")
+    ),
+    ReleaseIntroPage(
+        IntroArt.BALL, "A bar that curls up",
+        "Ball turns the navigation bar into a glass marble that naps in the corner. Give it a tap and out it rolls.",
+        steps = listOf("Go to Settings → Appearance → Navigation bar and pick Ball.", "Tap the marble to wake it.", "Pick a page and it curls up again. Tapping outside works too.")
+    ),
+    ReleaseIntroPage(
+        IntroArt.PAGES, "Let the pictures breathe",
+        "Artist photos reach the very top of the screen now. Album covers can too: choose the Banner header and the page takes on the cover's colours.",
+        steps = listOf("Open any album or artist.", "Tap the sliders in the top corner.", "On an album, start with Banner. Cover size is in there as well.")
+    ),
+    ReleaseIntroPage(
+        IntroArt.ORBITS, "Guess the next song",
+        "In Orbits, the cover floating behind the player is what's up next, with two more flying round it. Tide, Lava lamp and Stardust are there for calmer days.",
+        steps = listOf("Go to Settings → Appearance → Player background.", "Pick Orbits.", "Play an album, open the player and skip a song or two.")
+    ),
+    ReleaseIntroPage(
+        IntroArt.SONGS, "Teach your swipes new tricks",
+        "Left can be a heart and right can be the queue, or the other way round. Song rows can show plays, year, BPM or key while you're at it.",
+        steps = listOf("Gestures are in Settings → Appearance → Taps and swipes.", "Rows are in Settings → Appearance → Lists.", "Want this tour again? Settings → What's new in 2.5.")
+    )
+)
 
 /** "1.1.0-preview" → "1.1". */
 fun majorMinor(versionName: String): String = versionName.split('.', '-').take(2).joinToString(".")
 
+/** "2.5.1-preview" → "2.5.1", what `whats_new_seen` keeps. Versions before 2.5.1 kept only "2.5". */
+fun releaseNumber(versionName: String): String = versionName.substringBefore('-')
+
 /**
  * The notes to show on this launch, or null. Fresh installs see nothing (onboarding covers them);
- * an update shows its version's notes once, until [lastSeen] records that version.
+ * an update shows its version's notes once, until [lastSeen] records that version. A patch has no
+ * news, apart from 2.5.1 on a tablet.
  */
-fun whatsNewToShow(versionName: String, lastSeen: String?, isUpdate: Boolean): ReleaseNotes? {
+fun whatsNewToShow(versionName: String, lastSeen: String?, isUpdate: Boolean, tablet: Boolean = false): ReleaseNotes? {
     val version = majorMinor(versionName)
-    if (version == lastSeen || (lastSeen == null && !isUpdate)) return null
-    return newsOf(version)
+    if (lastSeen == null && !isUpdate) return null
+    val patch = lastSeen != null && majorMinor(lastSeen) == version
+    if (patch && !(version == "2.5" && tablet && isBefore(lastSeen, "2.5.1"))) return null
+    return newsOf(version, tablet, since = lastSeen)?.let { if (patch) it.copy(version = releaseNumber(versionName)) else it }
 }
 
-/** What [version] (like "2.5") brought, or null when it has nothing to show. */
-fun newsOf(version: String): ReleaseNotes? =
-    (releaseNotes[version] ?: releaseIntroPages(version)?.map { it.title })?.let { ReleaseNotes(version, it) }
+/** What [version] (like "2.5") brought since [since], or null when it has nothing to show. */
+fun newsOf(version: String, tablet: Boolean = false, since: String? = null): ReleaseNotes? {
+    val pages = releaseIntroPages(version, tablet = tablet, since = since)
+    return (releaseNotes[version] ?: pages?.map { it.title })?.let { ReleaseNotes(version, it, pages) }
+}
+
+/** Whether [version] (like "2.3" or "2.5.1") came before [other]; a version never recorded did. */
+private fun isBefore(version: String?, other: String): Boolean {
+    val (a, b) = listOf(version.orEmpty(), other).map { v -> v.split('.').map { it.toIntOrNull() ?: 0 } }
+    val difference = (0..2).map { a.getOrElse(it) { 0 }.compareTo(b.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: 0
+    return difference < 0
+}
 
 /** Opens the version's news again: it is shown once after an update, and is easily skipped. */
 @Composable
@@ -592,7 +621,7 @@ fun RollbackDialog(state: RollbackState, onStart: () -> Unit, onRemove: () -> Un
 @Composable
 private fun DataLossNote() {
     Text(
-        "This clears all of Ondalune's data on this phone: servers, settings and downloads. " +
+        "This clears all of Ondalune's data on this $deviceWord: servers, settings and downloads. " +
             "Your music on the server and any files in Downloads stay.",
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,

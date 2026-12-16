@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.data.model.countOf
 import io.github.roggzuay.ondalune.data.model.canDownload
 import androidx.compose.ui.text.input.KeyboardType
@@ -453,7 +454,7 @@ private fun EditDetailsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Changes stay in Ondalune on this phone; your music files and server are not changed.",
+                    "Changes stay in Ondalune on this $deviceWord; your music files and server are not changed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

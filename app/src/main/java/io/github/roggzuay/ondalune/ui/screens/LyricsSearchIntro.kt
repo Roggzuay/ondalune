@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -91,7 +92,7 @@ private val lyricIntroPages = listOf(
     ),
     LyricIntroPage(
         title = "The words it already has",
-        body = "Songs stored on this phone bring their lyrics with them. Songs on your server bring theirs the first time you play them, and they stay for searching and for playing offline.",
+        body = "Songs stored on this $deviceWord bring their lyrics with them. Songs on your server bring theirs the first time you play them, and they stay for searching and for playing offline.",
         demo = "lyric-search-play.gif",
         spoken = "A song's lyrics on the playing screen, the line being sung picked out, labelled with where they came from",
         icon = Icons.Filled.FormatQuote

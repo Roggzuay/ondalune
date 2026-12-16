@@ -19,4 +19,4 @@ internal fun clearSystemDialogs() {
 }
 
 /** For `whats_new_seen`: a device that had an older version installed opens the guide over the app. */
-internal val guideVersion = io.github.roggzuay.ondalune.ui.components.majorMinor(BuildConfig.VERSION_NAME)
+internal val guideVersion = io.github.roggzuay.ondalune.ui.components.releaseNumber(BuildConfig.VERSION_NAME)

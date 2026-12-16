@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.audio
 
+import io.github.roggzuay.ondalune.data.model.deviceWordCapital
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
@@ -62,7 +63,7 @@ class AudioCapabilities(private val context: Context) {
         val car = context.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR
         if (car) return AudioOutput("Android Auto", OutputKind.CAR, rate)
         val kind = when (device.type) {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> return AudioOutput("Phone speaker", OutputKind.PHONE, rate)
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> return AudioOutput("$deviceWordCapital speaker", OutputKind.PHONE, rate)
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> OutputKind.WIRED
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> OutputKind.BLUETOOTH
             AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_BROADCAST -> OutputKind.BLUETOOTH_LE

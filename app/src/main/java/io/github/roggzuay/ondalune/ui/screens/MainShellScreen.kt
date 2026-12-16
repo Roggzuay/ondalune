@@ -2,11 +2,19 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.isTabletDevice
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import io.github.roggzuay.ondalune.ui.components.rollsUp
 import io.github.roggzuay.ondalune.ui.components.NavigationBallBar
+import io.github.roggzuay.ondalune.ui.components.tabletDesk
+import io.github.roggzuay.ondalune.data.model.SidePanel
+import io.github.roggzuay.ondalune.data.model.SidebarList
+import io.github.roggzuay.ondalune.data.model.SidebarStyle
+import io.github.roggzuay.ondalune.data.model.TabletNavPlace
+import io.github.roggzuay.ondalune.data.model.TabletOptions
 import io.github.roggzuay.ondalune.ui.components.NavigationBallState
 import io.github.roggzuay.ondalune.ui.components.belowTopBar
 import io.github.roggzuay.ondalune.ui.components.LocalTopBarRoom
@@ -640,6 +648,17 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
     val navLayout = customizationSettings.navigationLayout.sanitized()
     val navItems = remember(navLayout) { navLayout.entries() }
     val pageOptions = customizationSettings.pages
+    // A phone on its side has the sidebar of old, whatever a tablet's backup left in its settings.
+    val tabletDevice = isTabletDevice()
+    val sidebarList = if (tabletDevice) pageOptions.tablet.sidebarList else SidebarList.NONE
+    var phoneSidebarOpen by rememberSaveable { mutableStateOf(true) }
+    val sidebarLinks = remember(sidebarList, allPlaylists, homeShelves.recentlyAdded) {
+        when (sidebarList) {
+            SidebarList.NONE -> emptyList()
+            SidebarList.PLAYLISTS -> allPlaylists.take(40).map { SidebarLink(it.id, it.name) }
+            SidebarList.ALBUMS -> homeShelves.recentlyAdded.take(20).map { SidebarLink(it.id, it.name, it) }
+        }
+    }
     val sampleSong = tracks.firstOrNull()
     val pageEditor = remember(pageOptions, customizationSettings.showCodecBadgesInLists, sampleSong) {
         PageEditor(pageOptions, customizationSettings.showCodecBadgesInLists, sampleSong, viewModel.settings::setPages, viewModel.settings::setCodecBadgesInLists)
@@ -790,6 +809,28 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
             ) {
                 val isExpandedScreen = maxWidth >= 640.dp
                 val isTabletScreen = maxWidth >= TabletMinWidthDp.dp
+                val desk = tabletDesk()
+                // The bar beside the page. A tablet may have it at the bottom instead, like a phone.
+                val navBeside = isExpandedScreen && desk.navPlace == TabletNavPlace.SIDE
+                val sidebarOpen = if (tabletDevice) desk.sidebarOpen else phoneSidebarOpen
+                val floating = desk.sidebarStyle == SidebarStyle.GLASS
+                val sideRoom = when {
+                    !navBeside -> 0
+                    !isTabletScreen -> 96
+                    else -> (if (sidebarOpen) desk.sidebarWidth else TabletOptions.FoldedSidebar) + if (floating) DeskMargin else 0
+                }
+                // Settings has two columns of its own and needs the room.
+                val panel = desk.panel.takeIf {
+                    miniPlayerTrack != null && currentDestination != PrimaryDestination.SETTINGS &&
+                        desk.panelFits(maxWidth.value - if (floating) DeskMargin else 0, sideRoom.toFloat())
+                }
+                val railOnRight = pageOptions.nav.railOnRight
+                val pageEdges = PageEdges(
+                    start = if (railOnRight) panel == null else !navBeside,
+                    end = if (railOnRight) !navBeside else panel == null
+                )
+                // With the playing song out on the panel, a second, smaller one would only repeat it.
+                val miniTrack = miniPlayerTrack.takeIf { panel != SidePanel.PLAYER }
 
                 ShellAlbumBackdrop(pageBackdrop, shownPage.albumId, hazeState, shownPage.artistId)
                 Scaffold(
@@ -857,7 +898,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                         )
                     },
                     bottomBar = {
-                        if (!isExpandedScreen) {
+                        if (!navBeside) {
                             val blendedDock = customizationSettings.dockStyle == DockStyle.STATIC
                             Column(
                                 modifier = Modifier
@@ -888,13 +929,13 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                 }
 
                                 val miniPlayer = @Composable { androidx.compose.animation.AnimatedVisibility(
-                                    visible = miniPlayerTrack != null &&
+                                    visible = miniTrack != null &&
                                         !(customizationSettings.hideMiniPlayerOnScroll && miniPlayerScrolledAway),
                                     modifier = Modifier.rollsUp(navigationBall),
                                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
                                 ) {
-                                    val activeTrack = miniPlayerTrack ?: return@AnimatedVisibility
+                                    val activeTrack = miniTrack ?: return@AnimatedVisibility
                                     PlaybackPosition(viewModel) { positionMs, durationMs ->
                                         FloatingExpressiveMiniPlayer(
                                             track = activeTrack,
@@ -922,9 +963,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                     ballState = navigationBall,
                                     onSelect = ::openNavEntry
                                 ) }
+                                // On a tablet the bar keeps a hand's reach in the middle; the Ball keeps its corner.
                                 if (customizationSettings.dockStyle == DockStyle.BALL) {
                                     NavigationBallBar(navigationBall, miniPlayer, dock)
-                                } else {
+                                } else Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally)) {
                                     miniPlayer()
                                     dock()
                                 }
@@ -933,6 +975,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                     }
                 ) { innerPadding ->
                     val topBarRoom = remember(innerPadding) { { innerPadding.calculateTopPadding() } }
+                    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     // No bottom inset: lists scroll under the dock and mini player (every tab
                     // ends with room for them), which is what makes the Standard dock see-through.
                     // Nor a top one: each page keeps clear of the bar itself, so one with a picture
@@ -944,22 +987,30 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                             .rollsUp(navigationBall)
                     ) {
                         val rail: @Composable () -> Unit = {
-                            if (isTabletScreen) {
+                            if (isTabletScreen && navBeside) {
                                 // Pages without the top bar (an artist's) leave its room, so the tabs stay put.
                                 // 76 dp: the bar's own height under the status bar (OndaluneTopBar).
-                                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                                var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
+                                val ground = Modifier.deskGround(desk.sidebarStyle, hazeState)
                                 TabletSidebar(
                                     entries = navItems,
                                     current = navSelected.ifEmpty { currentDestination.route },
                                     onRight = pageOptions.nav.railOnRight,
                                     onOpen = ::openNavEntry,
-                                    expanded = sidebarExpanded,
-                                    onExpandedChange = { sidebarExpanded = it },
+                                    expanded = sidebarOpen,
+                                    openWidth = desk.sidebarWidth.dp,
+                                    ground = ground,
+                                    extraWidth = if (floating) DeskMargin.dp else 0.dp,
+                                    links = sidebarLinks,
+                                    currentLink = if (sidebarList == SidebarList.ALBUMS) shownPage.albumId else shownPage.playlistId,
+                                    onOpenLink = { if (sidebarList == SidebarList.ALBUMS) viewModel.openAlbumAnywhere(it) else viewModel.openPlaylistAnywhere(it) },
+                                    onExpandedChange = { open ->
+                                        if (tabletDevice) viewModel.settings.setPages { it.copy(tablet = it.tablet.copy(sidebarOpen = open)) }
+                                        else phoneSidebarOpen = open
+                                    },
                                     modifier = Modifier.belowTopBar(topBarRoom),
                                     topGap = { (statusTop + 76.dp - innerPadding.calculateTopPadding()).coerceAtLeast(0.dp) }
                                 )
-                            } else if (isExpandedScreen) {
+                            } else if (navBeside) {
                                 NavigationRail(
                                     // On the page itself, like the phone's bar: no slab of its own
                                     // beside an album's cover.
@@ -995,7 +1046,57 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                 }
                             }
                         }
-                        if (!pageOptions.nav.railOnRight) rail()
+                        val sidePanel: @Composable () -> Unit = {
+                            val onLeft = pageOptions.nav.railOnRight
+                            // In the page's colours, like the sidebar; only what stands on it takes the song's.
+                            val panelGround = Modifier.deskGround(desk.sidebarStyle, hazeState)
+                            if (panel != null && miniPlayerTrack != null) MaterialTheme(colorScheme = LocalSongScheme.current ?: MaterialTheme.colorScheme) {
+                                TabletPanel(
+                                    shown = panel,
+                                    onShow = { next -> viewModel.settings.setPages { it.copy(tablet = it.tablet.copy(panel = next)) } },
+                                    onOpenPlayer = { viewModel.setPlayerExpanded(true) },
+                                    width = desk.panelWidth.dp + if (floating) DeskMargin.dp else 0.dp,
+                                    ground = panelGround,
+                                    onLeft = onLeft,
+                                    // Level with the sidebar, also on a page without a top bar.
+                                    modifier = Modifier.belowTopBar { maxOf(topBarRoom(), statusTop + 76.dp) }
+                                ) { shown, area ->
+                                    when (shown) {
+                                        SidePanel.QUEUE -> UpNextList(
+                                            playbackQueue, miniPlayerTrack.id, isPlaying, shuffleMode, customizationSettings.smartShuffleProfile,
+                                            onSelectTrack = { viewModel.playback.playFromQueue(it) },
+                                            onRemoveTrack = viewModel.playback::removeTrackFromQueue,
+                                            onMoveTrack = viewModel.playback::moveQueueTrack,
+                                            modifier = area.testTag("panel_queue_list"), compact = true, follow = true
+                                        )
+                                        SidePanel.LYRICS -> Box(area.padding(horizontal = 16.dp).testTag("panel_lyrics_body")) {
+                                            SyncedLyricsPane(
+                                                currentLyrics, currentLyricsResult, viewModel::audiblePositionMs, isPlaying, viewModel::seekTo,
+                                                source = lyricsSource, onOpenSource = { viewModel.setPlayerExpanded(true) }
+                                            )
+                                        }
+                                        else -> PanelPlayer(
+                                            track = miniPlayerTrack,
+                                            isPlaying = isPlaying,
+                                            onTogglePlay = viewModel.playback::togglePlayPause,
+                                            onSkipNext = viewModel.playback::skipNext,
+                                            onSkipPrevious = { viewModel.playback.skipPrevious() },
+                                            onToggleStar = { viewModel.toggleStarTrack(miniPlayerTrack) },
+                                            onOpenArtist = { viewModel.openArtistFromTrack(miniPlayerTrack) },
+                                            modifier = area
+                                        ) {
+                                            PlaybackPosition(viewModel) { positionMs, durationMs ->
+                                                PlayerProgress(
+                                                    { positionMs }, durationMs, isPlaying, customizationSettings.animatedSquigglyWave, customizationSettings.showRemainingTime,
+                                                    null, viewModel::seekTo, {}
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (pageOptions.nav.railOnRight) sidePanel() else rail()
 
                         Column(modifier = Modifier.weight(1f).nestedScroll(miniPlayerScrollWatcher)) {
                             val reducedMotion = LocalReducedMotion.current
@@ -1018,7 +1119,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                     .hazeSource(hazeState),
                                 label = "mainTabTransition"
                             ) { nav ->
-                                CompositionLocalProvider(LocalTopBarRoom provides topBarRoom) {
+                                CompositionLocalProvider(LocalTopBarRoom provides topBarRoom, LocalPageEdges provides pageEdges) {
                                 Box(Modifier.fillMaxSize().belowTopBar(topBarRoom)) {
                                 pageStates.SaveableStateProvider(nav.key) {
                                 // Render the snapshot this content was created for, so an outgoing
@@ -1343,7 +1444,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                             onLookForMotionArtwork = viewModel::lookForMotionArtworkNow,
                                             onSetDolbyPassthrough = viewModel.settings::setDolbyPassthrough,
                                             onSetSongAnalysis = viewModel::setSongAnalysis,
-                                            songAnalysisStatus = "${songFeatures.size} of ${downloadsMap.values.count { it.isCompleted } + allServerTracks.count { it.isOnDevice }} songs on this phone analysed",
+                                            songAnalysisStatus = "${songFeatures.size} of ${downloadsMap.values.count { it.isCompleted } + allServerTracks.count { it.isOnDevice }} songs on this $deviceWord analysed",
                                             onSetReplayGain = viewModel.settings::setReplayGainMode,
                                             onSetAutoScrobble = viewModel.settings::setAutoScrobble,
                                             onSetPauseOnHeadphoneDisconnect = viewModel::setPauseOnHeadphoneDisconnect,
@@ -1405,10 +1506,12 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                 }
                             }
 
-                            if (isExpandedScreen && miniPlayerTrack != null) {
+                            if (navBeside && miniTrack != null) {
+                                // It ends above Android's own bar; a tablet's taskbar used to cover it.
+                                Box(if (tabletDevice) Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier) {
                                 PlaybackPosition(viewModel) { positionMs, durationMs ->
                                     FloatingExpressiveMiniPlayer(
-                                        track = miniPlayerTrack,
+                                        track = miniTrack,
                                         isPlaying = isPlaying,
                                         isBuffering = isBuffering,
                                         positionMs = positionMs,
@@ -1419,9 +1522,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                         sheet = playerSheet
                                     )
                                 }
+                                }
                             }
                         }
-                        if (pageOptions.nav.railOnRight) rail()
+                        if (pageOptions.nav.railOnRight) rail() else sidePanel()
                     }
                 }
 
@@ -1879,7 +1983,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                 // A release with pages (2.2) gets them full screen; any other gets the dialog.
                 // Left unseen when skipped for a notification or file, so it waits for the next open.
                 whatsNew?.takeIf { !showServerOnboarding && (!straightToDestination || whatsNewAsked) && !introPlaying }?.let { notes ->
-                    val pages = io.github.roggzuay.ondalune.ui.components.releaseIntroPages(notes.version)
+                    val pages = notes.pages
                     val youTubeSignIn by viewModel.youTubeSignIn.collectAsStateWithLifecycle()
                     if (pages != null) ReleaseIntro(
                         notes.version, pages, onDone = viewModel.updates::dismissWhatsNew,

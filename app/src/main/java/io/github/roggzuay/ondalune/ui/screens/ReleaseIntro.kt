@@ -1,5 +1,10 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.screens.appearance.DeskMap
+import io.github.roggzuay.ondalune.data.model.TabletDesk
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.Crossfade
 import io.github.roggzuay.ondalune.ui.theme.LocalArtworkPalette
 import io.github.roggzuay.ondalune.ui.components.BackdropPreview
 import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
@@ -325,8 +330,22 @@ private fun OrbitsArtwork() {
     ) { moment.value }
 }
 
+/** Each ready-made tablet layout in turn. */
+@Composable
+private fun TabletArtwork() {
+    val desks = TabletDesk.entries.filter { it != TabletDesk.CLASSIC }
+    var shown by remember { mutableIntStateOf(0) }
+    if (!LocalReducedMotion.current) LaunchedEffect(Unit) {
+        while (true) { delay(2_200); shown = (shown + 1) % desks.size }
+    }
+    Crossfade(desks[shown], animationSpec = tween(500), label = "introTablet") {
+        DeskMap(it.options, onRight = false, part = null, onPick = null, modifier = Modifier.width(260.dp))
+    }
+}
+
 @Composable
 private fun IntroArtwork(art: IntroArt) {
+    if (art == IntroArt.TABLET) return TabletArtwork()
     if (art == IntroArt.BALL) return BallArtwork()
     if (art == IntroArt.ORBITS) return OrbitsArtwork()
     if (art == IntroArt.ICON) {

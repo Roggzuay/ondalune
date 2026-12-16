@@ -1,5 +1,7 @@
 package io.github.roggzuay.ondalune.ui.viewmodel
 
+import io.github.roggzuay.ondalune.ui.components.releaseNumber
+import io.github.roggzuay.ondalune.data.model.isTablet
 import android.app.Application
 import android.content.SharedPreferences
 import io.github.roggzuay.ondalune.BuildConfig
@@ -40,8 +42,11 @@ class UpdateController(
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
 ) {
+    /** Asked each time: a foldable is a tablet only while it is open. */
+    private val tablet get() = app.resources.configuration.isTablet
+
     private val _whatsNew = MutableStateFlow(
-        whatsNewToShow(BuildConfig.VERSION_NAME, prefs.getString("whats_new_seen", null), isAppUpdate(app))
+        whatsNewToShow(BuildConfig.VERSION_NAME, prefs.getString("whats_new_seen", null), isAppUpdate(app), tablet)
             // Nothing to say on this launch: remember the version, so a later patch update of a
             // fresh install doesn't count as news.
             .also { if (it == null) markWhatsNewSeen() }
@@ -56,7 +61,7 @@ class UpdateController(
     /** Shows this version's news again, from Settings. */
     fun showWhatsNew() {
         _whatsNewAsked.value = true
-        _whatsNew.value = newsOf(majorMinor(BuildConfig.VERSION_NAME))
+        _whatsNew.value = newsOf(majorMinor(BuildConfig.VERSION_NAME), tablet)
     }
 
     fun dismissWhatsNew() {
@@ -66,7 +71,7 @@ class UpdateController(
     }
 
     private fun markWhatsNewSeen() {
-        prefs.edit().putString("whats_new_seen", majorMinor(BuildConfig.VERSION_NAME)).apply()
+        prefs.edit().putString("whats_new_seen", releaseNumber(BuildConfig.VERSION_NAME)).apply()
     }
 
     private val updateStore = UpdateStore(app)

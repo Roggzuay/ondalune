@@ -1,0 +1,6 @@
+This one is for tablets. Look in Settings → Appearance → Tablet layout:
+- Four layouts to start from, or change one part at a time
+- Keep the player, the queue or the lyrics open beside every page
+- List playlists or albums in the sidebar, or move the bar to the bottom
+- Album covers stay put while the songs scroll
+Fixed: tablets being called phones, the mini player hiding behind the taskbar, and hard-to-read text for the playing song in the queue.

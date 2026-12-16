@@ -84,9 +84,9 @@ fun dolbyCodecOfContentType(contentType: String): String = when (contentType.low
  */
 fun dolbyPlaybackNote(dolbyMime: String?, opened: OpenedStream?, phoneDecodes: Set<String>?): String? = when {
     dolbyMime == null -> null
-    opened?.dolbyEngine == true -> "Played by this phone's Dolby engine: EQ and effects don't apply"
-    opened != null && opened.ownPipeline -> "Decoded by this phone's Dolby decoder, mixed down to stereo"
-    opened == null && phoneDecodes != null && dolbyMime !in phoneDecodes -> "This phone has no ${codecName(dolbyMime)} decoder"
+    opened?.dolbyEngine == true -> "Played by this $deviceWord's Dolby engine: EQ and effects don't apply"
+    opened != null && opened.ownPipeline -> "Decoded by this $deviceWord's Dolby decoder, mixed down to stereo"
+    opened == null && phoneDecodes != null && dolbyMime !in phoneDecodes -> "This $deviceWord has no ${codecName(dolbyMime)} decoder"
     else -> null
 }
 
@@ -232,15 +232,15 @@ fun audioQualityOf(
         if (opened != null) {
             when {
                 opened.dolbyEngine -> {
-                    add("Path" to "This phone's Dolby engine")
+                    add("Path" to "This $deviceWord's Dolby engine")
                     add("Format" to listOfNotNull(streamCodec, opened.channels.takeIf { it > 0 }?.let(::channelName)).joinToString(" · ") + ", untouched")
-                    add("Note" to "EQ, reverb, speed, pitch, levelling, gapless and crossfade don't apply: the phone's Dolby engine plays this song")
+                    add("Note" to "EQ, reverb, speed, pitch, levelling, gapless and crossfade don't apply: the $deviceWord's Dolby engine plays this song")
                 }
                 opened.ownPipeline -> {
                     add("Path" to "Ondalune's audio engine")
                     add("Format" to listOfNotNull("32-bit float", opened.outputSampleRate.takeIf { it > 0 }?.let(::khz), "stereo").joinToString(" · "))
-                    if (reduced) add("Note" to "This phone's decoder gives $decodedBits-bit for this ${track.bitDepth}-bit song")
-                    if (converted && track.bitDepth > 0) add("Note" to "A converted copy plays, so the file's ${track.bitDepth}-bit depth doesn't reach the phone")
+                    if (reduced) add("Note" to "This $deviceWord's decoder gives $decodedBits-bit for this ${track.bitDepth}-bit song")
+                    if (converted && track.bitDepth > 0) add("Note" to "A converted copy plays, so the file's ${track.bitDepth}-bit depth doesn't reach the $deviceWord")
                     if (opened.channels > 2) add("Note" to "${channelName(opened.channels)} audio is mixed down to stereo (centre and surrounds folded in, LFE left out)")
                 }
                 else -> add("Path" to "Android's media player")
@@ -249,7 +249,7 @@ fun audioQualityOf(
         outputDevice?.let { addAll(outputRows(it, opened?.outputSampleRate?.takeIf { opened.ownPipeline } ?: 0, mixed = opened?.dolbyEngine != true)) }
     }
     val processingShown = if (opened?.dolbyEngine == true) {
-        listOf("Nothing from Ondalune: the phone's Dolby engine plays this song, so EQ, reverb, speed, pitch and levelling don't apply to it")
+        listOf("Nothing from Ondalune: the $deviceWord's Dolby engine plays this song, so EQ, reverb, speed, pitch and levelling don't apply to it")
     } else processing
     return AudioQuality(label, tag, source, stream, output, processingShown)
 }
@@ -271,7 +271,7 @@ private fun outputRows(output: AudioOutput, engineRate: Int, mixed: Boolean): Li
     }
     when (output.kind) {
         OutputKind.BLUETOOTH -> {
-            add("Bluetooth codec" to "Picked by the phone and the headphones; Android doesn't tell apps which")
+            add("Bluetooth codec" to "Picked by the $deviceWord and the headphones; Android doesn't tell apps which")
             add("Note" to "Bluetooth sends a compressed copy. SBC and AAC keep less; LDAC, aptX HD and Samsung's UHQ mode with Galaxy Buds carry up to 24-bit / 96 kHz")
         }
         OutputKind.BLUETOOTH_LE -> add("Bluetooth codec" to "LC3 (Bluetooth LE Audio), a compressed copy")

@@ -1,5 +1,7 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
+import io.github.roggzuay.ondalune.data.model.isTablet
 import android.content.res.Configuration
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -19,6 +21,7 @@ import io.github.roggzuay.ondalune.data.model.NavigationLayout
 import io.github.roggzuay.ondalune.data.model.RowDetail
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.data.model.SwipeAction
+import io.github.roggzuay.ondalune.data.model.TabletOptions
 import io.github.roggzuay.ondalune.data.model.TapAction
 import io.github.roggzuay.ondalune.data.model.canDownload
 import io.github.roggzuay.ondalune.data.model.countOf
@@ -59,11 +62,22 @@ fun LibraryOptions.shortcuts(bar: NavigationLayout): List<LibraryShortcut> {
     return (lists + homeless).distinct()
 }
 
+@Composable
+fun isTabletDevice(): Boolean = LocalConfiguration.current.isTablet
+
+/** The tablet options in force here: the user's on a tablet, Ondalune's own anywhere else. */
+@Composable
+fun tabletDesk(): TabletOptions = if (isTabletDevice()) LocalStyleSpec.current.pages.tablet else Untouched
+
+private val Untouched = TabletOptions()
+
 /** Tiles side by side at [width]; [most] caps the automatic choice only. */
 @Composable
 fun tileColumns(width: Dp, most: Int = 6): Int {
-    val options = LocalStyleSpec.current.pages.library
+    val library = LocalStyleSpec.current.pages.library
+    val tablet = tabletDesk()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val options = library.copy(columnsPortrait = tablet.tiles(false, library), columnsLandscape = tablet.tiles(true, library))
     val asked = if (landscape) options.columnsLandscape else options.columnsPortrait
     return options.columns(width.value, landscape).let { if (asked > 0) it else it.coerceAtMost(most) }
 }
@@ -92,6 +106,6 @@ fun SwipeAction.run(track: SubsonicTrack, actions: TrackActions?, saved: Boolean
 fun SwipeAction.face(starred: Boolean, saved: Boolean): Pair<ImageVector, String> = when (this) {
     SwipeAction.FAVOURITE -> if (starred) Icons.Filled.HeartBroken to "Unfavourite" else Icons.Filled.Favorite to "Favourite"
     SwipeAction.QUEUE -> Icons.AutoMirrored.Filled.QueueMusic to "Add to queue"
-    SwipeAction.DOWNLOAD -> if (saved) Icons.Filled.CloudDone to "Already on this phone" else Icons.Filled.CloudDownload to "Download"
+    SwipeAction.DOWNLOAD -> if (saved) Icons.Filled.CloudDone to "Already on this $deviceWord" else Icons.Filled.CloudDownload to "Download"
     SwipeAction.PLAY_NEXT, SwipeAction.NONE -> Icons.Filled.PlaylistPlay to "Play next"
 }

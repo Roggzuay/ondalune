@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -163,7 +164,7 @@ fun DownloadsSheet(
                     Icons.Filled.Clear to { onRemove(listOf(d.trackId)) }, "Remove from list"
                 ) { Detail(d.errorMessage.ifBlank { "Download failed" }, MaterialTheme.colorScheme.error) }
             }
-            section("Saved on this phone", saved) { d ->
+            section("Saved on this $deviceWord", saved) { d ->
                 DownloadRow(
                     d, trackFor(d.trackId), { if (selection.isEmpty()) onOpenTrack(d.trackId) else toggle(d.trackId) },
                     Icons.Outlined.DeleteOutline to { onRemove(listOf(d.trackId)) }, "Remove download",
@@ -181,7 +182,7 @@ fun DownloadsSheet(
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text(if (count == 1) "Remove 1 download?" else "Remove $count downloads?") },
-            text = { Text("They come off this phone and stay in your library to stream.") },
+            text = { Text("They come off this $deviceWord and stay in your library to stream.") },
             confirmButton = {
                 TextButton(onClick = {
                     onRemove(selection.toList())

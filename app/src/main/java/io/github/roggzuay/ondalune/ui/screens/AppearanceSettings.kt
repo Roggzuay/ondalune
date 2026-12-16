@@ -1,10 +1,14 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.shape.CircleShape
 import io.github.roggzuay.ondalune.data.model.ArtistPart
 import io.github.roggzuay.ondalune.ui.screens.appearance.LocalPageEditor
 import io.github.roggzuay.ondalune.ui.screens.appearance.SongRowControls
+import io.github.roggzuay.ondalune.data.model.TabletDesk
+import io.github.roggzuay.ondalune.ui.components.isTabletDevice
 import io.github.roggzuay.ondalune.ui.screens.appearance.NavigationControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.TabletControls
 import io.github.roggzuay.ondalune.ui.screens.appearance.LibraryPageControls
 import io.github.roggzuay.ondalune.ui.screens.appearance.AlbumPageControls
 import io.github.roggzuay.ondalune.ui.screens.appearance.ArtistPageControls
@@ -446,7 +450,7 @@ private fun ColourControls(
     GroupLabel("Contrast")
     ContrastSlider(value = settings.contrast, onChange = look.setContrast)
     Text(
-        text = "Shapes the colours made from your colour and from covers. Your phone's own colours stay as they are.",
+        text = "Shapes the colours made from your colour and from covers. Your $deviceWord's own colours stay as they are.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -884,6 +888,11 @@ fun AppearanceSettingsContent(
 
         if (editor != null) {
             val pages = editor.pages
+            if (isTabletDevice()) CompactSettingsGroup(
+                title = "Tablet layout",
+                summary = TabletDesk.of(pages.tablet)?.let { "${it.label} • ${it.description}" } ?: "Your own",
+                testTag = "group_tablet"
+            ) { TabletControls(editor) }
             CompactSettingsGroup(
                 title = "Library page",
                 summary = pages.library.tabs.joinToString(", ") { it.label },

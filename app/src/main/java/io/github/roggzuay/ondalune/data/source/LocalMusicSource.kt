@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.data.source
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -22,7 +23,7 @@ class LocalMusicSource(
     private val context: Context,
     private val parseLrc: (String) -> List<LyricLine>
 ) : MusicSource {
-    override suspend fun ping(server: SubsonicServerConfig) = PingDiagnosticResult(success = true, statusMessage = "Music folders on this phone")
+    override suspend fun ping(server: SubsonicServerConfig) = PingDiagnosticResult(success = true, statusMessage = "Music folders on this $deviceWord")
 
     /** The library comes from scanning picked folders, not a sync. */
     override suspend fun fetchLibrary(server: SubsonicServerConfig, onProgress: (Int) -> Unit) = null
