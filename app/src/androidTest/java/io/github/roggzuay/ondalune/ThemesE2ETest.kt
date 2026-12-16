@@ -43,7 +43,7 @@ class ThemesE2ETest {
         backupDir.deleteRecursively(); if (themeDir.exists()) themeDir.copyRecursively(backupDir)
         themeDir.deleteRecursively()
         dao.insertServer(server); dao.setActiveServer(server.id)
-        prefs.edit().putBoolean("onboarding_completed", true).putBoolean("intro_home_learns_seen", true)
+        prefs.edit().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_home_learns_seen", true)
             .putBoolean("intro_lyric_search_seen", true).putBoolean("cfg_initialized", true).putBoolean("cfg_seen_dock_intro", true)
             .remove("cfg_active_theme").remove("cfg_previous_look").remove("cfg_previous_active").commit()
         OndaluneLaunchIntroTracker.markCompleted()
@@ -153,8 +153,11 @@ class ThemesE2ETest {
             menu(); compose.onNodeWithText("Export to file").performClick()
             compose.waitUntil(20_000) { output.length() > 0 }
             assertEquals(LookResult.Ok(saved), LookCodec.decode(output.readText()))
+            clearSystemDialogs()
             menu(); compose.onNodeWithText("Copy as text").performClick(); compose.waitForIdle()
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            // Only the app in front may read it, and the menu's own window is still handing that back.
+            compose.waitUntil(10_000) { clipboard.primaryClip != null }
             assertEquals(LookResult.Ok(saved), LookCodec.decode(clipboard.primaryClip!!.getItemAt(0).coerceToText(context).toString()))
             menu(); compose.onNodeWithText("Rename").performClick()
             compose.onNodeWithTag("look_name").performTextReplacement("Renamed")
@@ -172,6 +175,7 @@ class ThemesE2ETest {
         scenario!!.onActivity { decor = it.window.decorView }
         val frame = java.util.concurrent.CountDownLatch(1)
         var elapsedMs = Double.NaN
+        var appliedMs = Double.NaN
         compose.onNodeWithTag("theme_card_builtin:atomic").performSemanticsAction(SemanticsActions.OnClick) { click ->
             val start = android.os.SystemClock.elapsedRealtimeNanos()
             val listener = object : android.view.ViewTreeObserver.OnDrawListener {
@@ -184,10 +188,11 @@ class ThemesE2ETest {
             }
             decor.viewTreeObserver.addOnDrawListener(listener)
             assertTrue(click())
+            appliedMs = (android.os.SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0
             decor.invalidate()
         }
         assertTrue("No frame after theme tap", frame.await(10, java.util.concurrent.TimeUnit.SECONDS))
-        android.util.Log.i("ThemesE2E", "theme tap firstDrawMs=$elapsedMs budgetMs=100.0")
+        android.util.Log.i("ThemesE2E", "theme tap appliedMs=$appliedMs firstDrawMs=$elapsedMs budgetMs=100.0")
         println("theme tap firstDrawMs=$elapsedMs budgetMs=100.0")
         assertEquals("builtin:atomic", prefs.getString("cfg_active_theme", null))
         assertEquals(HeroLayout.ORBIT, SettingsStore(prefs).customization.value.heroLayout)

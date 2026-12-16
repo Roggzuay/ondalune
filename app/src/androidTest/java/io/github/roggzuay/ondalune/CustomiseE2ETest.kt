@@ -44,7 +44,7 @@ class CustomiseE2ETest {
         )
         dao.insertServer(server)
         dao.setActiveServer(server.id)
-        prefs.edit().putBoolean("onboarding_completed", true)
+        prefs.edit().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion)
             .putBoolean("intro_home_learns_seen", true).putBoolean("intro_lyric_search_seen", true)
             .apply { keys.filter { it.startsWith("cfg_") }.forEach(::remove) }
             // The first-run tip about the bar sits over the last group. Settings are only read once initialized.

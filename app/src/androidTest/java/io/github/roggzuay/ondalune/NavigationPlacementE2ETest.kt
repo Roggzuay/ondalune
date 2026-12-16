@@ -63,7 +63,7 @@ class NavigationPlacementE2ETest {
         }
         try {
             dao.insertServer(server); dao.setActiveServer(server.id)
-            prefs.edit().putBoolean("onboarding_completed", true).putBoolean("intro_home_learns_seen", true)
+            prefs.edit().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_home_learns_seen", true)
                 .putBoolean("intro_lyric_search_seen", true).putBoolean("cfg_initialized", true)
                 .putBoolean("cfg_seen_dock_intro", true).putString("cfg_navigation_layout", NavigationLayout.Default.encode())
                 .putString("cfg_dock_style", "STATIC").commit()

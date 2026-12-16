@@ -50,7 +50,7 @@ class SourceFilterE2ETest {
         dao.insertServer(music)
         dao.insertTracks(listOf(song("source-test-server", server.id), song("ytm:source-test", music.id)))
         dao.setActiveServer(server.id)
-        prefs.edit().putBoolean("onboarding_completed", true).putBoolean("intro_lyric_search_seen", true)
+        prefs.edit().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_lyric_search_seen", true)
             .remove("filter_only_source").commit()
         OndaluneLaunchIntroTracker.markCompleted()
         var scenario: ActivityScenario<MainActivity>? = null

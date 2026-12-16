@@ -45,7 +45,7 @@ class LyricSearchE2ETest {
         dao.insertTracks(listOf(song))
         dao.setActiveServer(server.id)
         // The lyric-search intro would cover the app; this test is about search, not the intro.
-        prefs.edit().putBoolean("onboarding_completed", true).putBoolean("intro_lyric_search_seen", true)
+        prefs.edit().putBoolean("onboarding_completed", true).putString("whats_new_seen", guideVersion).putBoolean("intro_lyric_search_seen", true)
             .remove(RecentSearches.KEY).commit()
         OndaluneLaunchIntroTracker.markCompleted()
         var scenario: ActivityScenario<MainActivity>? = null

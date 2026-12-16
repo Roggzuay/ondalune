@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import io.github.roggzuay.ondalune.data.local.OndaluneDatabase
 import io.github.roggzuay.ondalune.data.local.OndaluneDownloadManager
 import io.github.roggzuay.ondalune.data.model.AlbumListType
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.flow.collectLatest
 import io.github.roggzuay.ondalune.data.motion.MotionArtworkService
 import io.github.roggzuay.ondalune.data.motion.MotionArtworkSettings
@@ -197,6 +198,15 @@ enum class NowPlayingSheetTab(val label: String) {
 
 /** How long a confirmation banner stays up before it clears itself. */
 private const val BannerTimeoutMs = 3200L
+/**
+ * Settings for what stands outside the app: the widget and the notification. Redrawing those takes
+ * longer than a frame, so a change reaches them once the screen has had its own, and a slider being
+ * dragged reaches them once. The first value is not held back.
+ */
+@OptIn(kotlinx.coroutines.FlowPreview::class)
+internal fun <T> afterTheScreen(changes: Flow<T>): Flow<T> =
+    changes.withIndex().debounce { if (it.index == 0) 0L else 300L }.map { it.value }
+
 private const val PlayCountAfterMs = 30_000L
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -769,9 +779,9 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
 
     val artists: StateFlow<List<SubsonicArtist>> = combine(
         tracks,
-        settings.customization
-    ) { trackList, settings ->
-        repository.deriveArtists(trackList, settings.fallbackArtistToAlbumArt)
+        settings.customization.map { it.fallbackArtistToAlbumArt }.distinctUntilChanged()
+    ) { trackList, albumArtForArtists ->
+        repository.deriveArtists(trackList, albumArtForArtists)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var songAnalysisJob: Job? = null
@@ -1408,7 +1418,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             combine(
                 playback.currentTrack,
                 isPlaying,
-                settings.customization,
+                afterTheScreen(settings.customization),
                 durationMs,
                 playbackSpeed
             ) { track, playing, settings, durMs, speed ->
