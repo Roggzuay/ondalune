@@ -9,6 +9,9 @@ import io.github.roggzuay.ondalune.data.recipe.RecipeResult
 import io.github.roggzuay.ondalune.data.recipe.SavedPreset
 import io.github.roggzuay.ondalune.data.recipe.legacyRecipeId
 import io.github.roggzuay.ondalune.data.recipe.toRecipe
+import io.github.roggzuay.ondalune.data.look.LookCodec
+import io.github.roggzuay.ondalune.data.look.LookResult
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,6 +47,36 @@ object OndaluneBackup {
 
     /** Settings that describe this phone or this moment, never another one. */
     private val NeverKept = setOf("cfg_initialized")
+
+    /**
+     * Settings read back as a Float or a Long. JSON has one kind of number, so 1.0 comes out of a
+     * file as the Int 1, and reading that with getFloat throws: the type has to come from the name.
+     */
+    val FloatSettings = setOf(
+        "cfg_contrast", "cfg_loop_beats", "cfg_loop_seconds", "dsp_pitch_ratio", "dsp_speed", "eq_bass", "eq_treble",
+        "reverb_damping", "reverb_decay", "reverb_room_size", "reverb_wet_dry"
+    )
+    val LongSettings = setOf("filter_only_source")
+
+    /** [value] as the type [key] is read with. */
+    fun typed(key: String, value: Any): Any = when {
+        value is Number && key in FloatSettings -> value.toFloat()
+        value is Number && key in LongSettings -> value.toLong()
+        else -> value
+    }
+
+    /** Puts right the numbers a restore before 2.5 saved as the wrong type, which closed the app at every start. */
+    fun repairNumbers(prefs: SharedPreferences) {
+        val all = prefs.all
+        val wrong = (FloatSettings + LongSettings).mapNotNull { key ->
+            val value = all[key] ?: return@mapNotNull null
+            typed(key, value).takeIf { it.javaClass != value.javaClass }?.let { key to it }
+        }
+        if (wrong.isEmpty()) return
+        prefs.edit().apply {
+            wrong.forEach { (key, value) -> if (value is Float) putFloat(key, value) else putLong(key, value as Long) }
+        }.apply()
+    }
 
     fun keeps(key: String): Boolean =
         key !in NeverKept && (key in KeptKeys || KeptPrefixes.any { key.startsWith(it) })
@@ -98,6 +131,7 @@ object OndaluneBackup {
         root.put("rememberedLoops", JSONArray().apply {
             backup.rememberedLoops.forEach { put(it.toJson()) }
         })
+        root.put("themes", JSONArray(backup.themes))
         root.put("servers", JSONArray().apply { backup.serverKeys.forEach { put(it) } })
         return root.toString(2)
     }
@@ -126,7 +160,16 @@ object OndaluneBackup {
         val presetRows = root.optJSONArray("presets").objects()
         val presets = presetRows.mapNotNull { json -> runCatching { presetFrom(json) }.getOrNull() }
         val unreadable = (profileRows.size - profiles.size) + (presetRows.size - presets.size)
+        val themeRows = root.optJSONArray("themes")
+        val themes = mutableListOf<String>()
+        var themesSkipped = 0
+        if (themeRows != null) for (i in 0 until themeRows.length()) {
+            val raw = themeRows.opt(i)
+            if (raw is String && LookCodec.decode(raw) is LookResult.Ok) themes += raw else themesSkipped++
+        }
         return BackupData(
+            themes = themes,
+            themesSkipped = themesSkipped,
             createdAt = root.optLong("createdAt"),
             appVersion = root.optString("appVersion"),
             settings = settings,
@@ -184,7 +227,9 @@ data class BackupData(
     /** Loops kept for a song, by server and track id. Absent in files written before they existed. */
     val rememberedLoops: List<PortableLoop> = emptyList(),
     /** Saved sounds and presets in the file that could not be read, so were left out. */
-    val unreadable: Int = 0
+    val unreadable: Int = 0,
+    val themes: List<String> = emptyList(),
+    val themesSkipped: Int = 0
 ) {
     /** What the restore sheet says it found, in plain words. */
     fun summary(): String {
@@ -194,6 +239,8 @@ data class BackupData(
         if (presets.isNotEmpty()) parts += countOf(presets.size, "preset")
         if (trackEdits.isNotEmpty()) parts += countOf(trackEdits.size, "corrected song")
         if (rememberedLoops.isNotEmpty()) parts += countOf(rememberedLoops.size, "remembered loop")
+        if (themes.isNotEmpty()) parts += countOf(themes.size, "theme")
+        if (themesSkipped > 0) parts += "${countOf(themesSkipped, "theme")} skipped"
         if (unreadable > 0) parts += "${countOf(unreadable, "saved sound")} skipped"
         return if (parts.isEmpty()) "Nothing to put back" else parts.joinToString(", ")
     }

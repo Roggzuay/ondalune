@@ -2,6 +2,8 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
+import io.github.roggzuay.ondalune.ui.components.tileColumns
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
 import io.github.roggzuay.ondalune.ui.components.LocalHapticFeedbackManager
@@ -23,6 +25,7 @@ import io.github.roggzuay.ondalune.BuildConfig
 import io.github.roggzuay.ondalune.data.network.UpdateCheckStatus
 import io.github.roggzuay.ondalune.ui.theme.OndaluneStyle
 import io.github.roggzuay.ondalune.data.model.HomeSection
+import io.github.roggzuay.ondalune.ui.viewmodel.HomeShelves
 import io.github.roggzuay.ondalune.data.model.AppFont
 import io.github.roggzuay.ondalune.data.model.LibraryViewMode
 import io.github.roggzuay.ondalune.ui.components.ViewModeMenuButton
@@ -230,12 +233,12 @@ enum class SettingsExpandableSection(
     ),
     APPEARANCE_THEME(
         title = "Appearance",
-        subtitle = "Style, colours, player background, dock",
+        subtitle = "Colours, shapes, fonts, lists, player background, motion, haptics",
         icon = Icons.Filled.Palette
     ),
     PLAYBACK_DSP(
         title = "Playback",
-        subtitle = "Speed & pitch, shuffle, autoplay, song analysis, refresh rate, haptics",
+        subtitle = "Speed & pitch, shuffle, autoplay, song analysis, refresh rate",
         icon = Icons.Filled.Tune
     ),
     LYRICS(
@@ -333,7 +336,9 @@ fun FavouritesCollectionScreen(
     SelectableTracks(if (activeFilter == FavouritesFilterTab.ALBUMS) emptyList() else starredTracks)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (maxWidth >= 580.dp) 4 else 3
+        val columns = tileColumns(maxWidth, most = 4)
+        val counts = LocalStyleSpec.current.pages.lists.counts
+        val gap = LocalStyleSpec.current.pages.library.spacing.factor
         val listState = rememberLazyListState()
         ScrollToTopOnSignal(listState, scrollToTopSignal)
         LazyColumn(
@@ -342,7 +347,7 @@ fun FavouritesCollectionScreen(
                 .fillMaxSize()
                 .testTag("favourites_screen_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (viewMode == LibraryViewMode.COMPACT_LIST) 2.dp else 12.dp)
+            verticalArrangement = Arrangement.spacedBy(if (viewMode == LibraryViewMode.COMPACT_LIST) 2.dp else 12.dp * gap)
         ) {
             item(key = "fav_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -419,7 +424,7 @@ fun FavouritesCollectionScreen(
             } else if ((activeFilter == FavouritesFilterTab.ALL || activeFilter == FavouritesFilterTab.ALBUMS) && starredAlbums.isNotEmpty()) {
                 item(key = "fav_albums_title") { Text("Albums", style = MaterialTheme.typography.titleLarge) }
                 collectionEntries(
-                    starredAlbums.map { album -> album.toEntry({ onOpenAlbum(album.id) }, { onPlayAlbum(album.id, false) }, hold = hold) },
+                    starredAlbums.map { album -> album.toEntry({ onOpenAlbum(album.id) }, { onPlayAlbum(album.id, false) }, hold = hold, counts = counts) },
                     viewMode, columns
                 )
             }
@@ -507,6 +512,8 @@ fun SettingsCustomizationScreen(
     onResetHomeSections: () -> Unit = {},
     onSetAnimatedSquiggly: (Boolean) -> Unit,
     onSetHapticFeedback: (Boolean) -> Unit = {},
+    look: LookActions = LookActions(),
+    shelves: HomeShelves = HomeShelves(),
     onSetHighRefreshRate120Hz: (Boolean) -> Unit = {},
     shuffleMode: ShuffleMode = ShuffleMode.OFF,
     onSetShuffleMode: (ShuffleMode) -> Unit = {},
@@ -545,6 +552,8 @@ fun SettingsCustomizationScreen(
     availableUpdate: AppUpdate? = null,
     updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.IDLE,
     onCheckForUpdatesNow: () -> Unit = {},
+    /** Opens this version's news again. */
+    onShowWhatsNew: () -> Unit = {},
     onViewUpdate: () -> Unit = {},
     onSetUpdateNotifications: (Boolean) -> Unit = {},
     onSetUpdatePrereleases: (Boolean) -> Unit = {},
@@ -1061,7 +1070,10 @@ fun SettingsCustomizationScreen(
                     onSetDockStyle = onSetDockStyle,
                     onSetHideMiniPlayerOnScroll = onSetHideMiniPlayerOnScroll,
                     onSetCornerStylePreset = onSetCornerStylePreset,
-                    onSetPlayerBackgroundStyle = onSetPlayerBackgroundStyle
+                    onSetPlayerBackgroundStyle = onSetPlayerBackgroundStyle,
+                    onSetHapticFeedback = onSetHapticFeedback,
+                    look = look,
+                    shelves = shelves
                 )
             }
         }
@@ -1342,14 +1354,6 @@ fun SettingsCustomizationScreen(
                         checked = settings.animatedSquigglyWave,
                         onCheckedChange = onSetAnimatedSquiggly,
                         testTag = "toggle_squiggly"
-                    )
-
-                    SettingsToggleRow(
-                        title = "Haptics",
-                        subtitle = "A light tap you feel on buttons, play and pause, and when you drag the progress line",
-                        checked = settings.hapticWobbleButtons,
-                        onCheckedChange = onSetHapticFeedback,
-                        testTag = "toggle_haptics"
                     )
 
                     SettingsToggleRow(
@@ -1943,6 +1947,11 @@ fun SettingsCustomizationScreen(
                 onAllVersions = onAllVersions
             )
             Spacer(modifier = Modifier.height(12.dp))
+            val version = io.github.roggzuay.ondalune.ui.components.majorMinor(BuildConfig.VERSION_NAME)
+            if (io.github.roggzuay.ondalune.ui.components.newsOf(version) != null) {
+                io.github.roggzuay.ondalune.ui.components.WhatsNewRow(version, onShowWhatsNew)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             io.github.roggzuay.ondalune.ui.components.ReportProblemRow()
             Spacer(modifier = Modifier.height(12.dp))
             AboutLicencesRow()

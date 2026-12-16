@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -126,13 +127,23 @@ private val releaseNotes = mapOf(
 )
 
 /** The picture on a page of a release's intro. */
-enum class IntroArt { YOUTUBE_LIBRARY, CATALOG_SEARCH, STREAM_ONLY, YOUTUBE_SIGN_IN, REPORT, ICON }
+enum class IntroArt {
+    YOUTUBE_LIBRARY, CATALOG_SEARCH, STREAM_ONLY, YOUTUBE_SIGN_IN, REPORT, ICON,
+    THEMES, REMIX, NAVIGATION, BALL, PAGES, ORBITS, SONGS
+}
 
 /**
  * One full-screen page of a release's intro, shown instead of the "What's new" dialog. A
- * [youTubeSignIn] page offers to sign in to YouTube Music there, or later.
+ * [youTubeSignIn] page offers to sign in to YouTube Music there, or later. [steps] says how to get
+ * to what the page is about, one thing to do at a time.
  */
-data class ReleaseIntroPage(val art: IntroArt, val title: String, val body: String, val youTubeSignIn: Boolean = false)
+data class ReleaseIntroPage(
+    val art: IntroArt,
+    val title: String,
+    val body: String,
+    val youTubeSignIn: Boolean = false,
+    val steps: List<String> = emptyList()
+)
 
 /** YouTube Music sign-in as the release intro shows it. */
 data class YouTubeSignInState(val signedIn: Boolean = false, val signingIn: Boolean = false, val error: String? = null)
@@ -194,6 +205,43 @@ fun releaseIntroPages(
             )
         )
     }
+    "2.5" -> listOf(
+        ReleaseIntroPage(
+            IntroArt.THEMES, "Make Ondalune yours",
+            "Six themes change the colours, shapes, lists and Home in one tap. Your own choices stay until you pick one.",
+            steps = listOf("Open Settings → Appearance.", "Tap a theme at the top. Undo puts your look back.", "Save look, at the end of the row, keeps your own. Share it from its menu.")
+        ),
+        ReleaseIntroPage(
+            IntroArt.REMIX, "Spin a new look",
+            "Remix deals a whole look like a fruit machine, with parts that suit each other.",
+            steps = listOf("In Settings → Appearance, tap Remix a new look.", "Tap Spin. Lock the reels you like and spin the rest.", "Tap Use this look. Undo is there if you change your mind.")
+        ),
+        ReleaseIntroPage(
+            IntroArt.NAVIGATION, "Your icons, your order",
+            "Home in the middle, Favourites on the left: the navigation bar shows what you want, where you want it.",
+            steps = listOf("Open Settings → Appearance → Navigation bar.", "Drag an icon to its place.", "Add or take off icons below, from three to six.")
+        ),
+        ReleaseIntroPage(
+            IntroArt.BALL, "A navigation bar that rolls away",
+            "Ball is a new bar style: a small glass ball in the corner, so your music has the rest of the screen.",
+            steps = listOf("In Settings → Appearance → Navigation bar, choose Ball.", "Tap the ball and the bar rolls out to the left.", "Choose a page, or tap anywhere else, and it rolls up again.")
+        ),
+        ReleaseIntroPage(
+            IntroArt.PAGES, "Covers right up to the top",
+            "Artist portraits, and album covers with the Banner header, start at the top edge of the screen and melt into a blur of their own colours.",
+            steps = listOf("Open an album or an artist.", "Tap the sliders button at the top right.", "Change anything there. On an album, try Banner.")
+        ),
+        ReleaseIntroPage(
+            IntroArt.ORBITS, "See what plays next",
+            "In the Orbits background the next song's cover is the ball in the middle, and the two after it circle it like comets. Tide, Lava lamp and Stardust are new too.",
+            steps = listOf("Open Settings → Appearance → Player background.", "Choose Orbits.", "Play something and open the full player.")
+        ),
+        ReleaseIntroPage(
+            IntroArt.SONGS, "Songs, your way",
+            "Pick what each song row shows, and what a tap, a hold and each swipe do.",
+            steps = listOf("For the rows: Settings → Appearance → Lists.", "For the gestures: Settings → Appearance → Taps and swipes.", "To read these pages again: Settings → What's new in 2.5.")
+        )
+    )
     else -> null
 }
 
@@ -207,8 +255,31 @@ fun majorMinor(versionName: String): String = versionName.split('.', '-').take(2
 fun whatsNewToShow(versionName: String, lastSeen: String?, isUpdate: Boolean): ReleaseNotes? {
     val version = majorMinor(versionName)
     if (version == lastSeen || (lastSeen == null && !isUpdate)) return null
-    val items = releaseNotes[version] ?: releaseIntroPages(version)?.map { it.title }
-    return items?.let { ReleaseNotes(version, it) }
+    return newsOf(version)
+}
+
+/** What [version] (like "2.5") brought, or null when it has nothing to show. */
+fun newsOf(version: String): ReleaseNotes? =
+    (releaseNotes[version] ?: releaseIntroPages(version)?.map { it.title })?.let { ReleaseNotes(version, it) }
+
+/** Opens the version's news again: it is shown once after an update, and is easily skipped. */
+@Composable
+fun WhatsNewRow(version: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    SpringPressableSurface(
+        onClick = onOpen,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        cornerRadius = 22.dp,
+        modifier = modifier.fillMaxWidth().testTag("whats_new_row")
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.NewReleases, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(20.dp))
+            Column(Modifier.weight(1f)) {
+                Text("What's new in $version", style = MaterialTheme.typography.titleMedium)
+                Text("The new features, and where to find them", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 @Composable

@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.5.0 (2026-12-16)
+
+After the update, a short guide shows what is new and where to find it. It stays in Settings → What's new in 2.5. The app looks as you left it until you change something, apart from what is listed under Changed: artist pages, the tablet's navigation, and album pages if you use the Banner header.
+
+### New
+- **Themes.** Six built-in themes, your own saved looks, and one-tap switching with Undo. Share or export your look as a file, then preview, try or apply parts of it on another phone.
+- **Remix.** Spin a whole new look like a fruit machine. Every spin comes from one of six moods, so the parts suit each other. Lock the reels you like, spin the rest, and undo it all with one tap.
+- **Put the navigation bar's icons in any order.** Drag them in Appearance → Navigation bar: Home in the middle, Favourites on the left, whatever suits you. Show three to six of them, including Search and Settings; a page you leave out moves to the top of Library. You can also hide the labels, make the bar clearer or more solid, and put the tablet sidebar on the right.
+- **Ball, a third navigation bar.** A small glass ball sits in the bottom right corner beside the mini player. Tap it and it rolls to the left, unrolling the bar behind it. Choosing a page, Back, or touching the page rolls it up again.
+- **Every page can be customized from the page itself.** Look for the sliders button on album and artist pages, and for Customize in Library's view menu.
+  - **Album pages:** three headers (Card, Poster, Banner), cover size, where the title sits, what's behind the page and how dim it is, a heart for the whole album, track numbers.
+  - **Artist pages:** portrait height, where the name sits, and which sections show in which order.
+  - **Library:** which tabs show and in what order, how many tiles across upright and sideways, and the space between them.
+  - **Home:** how many items each row holds and how big they are, and which shortcuts Quick actions has.
+- **Song rows show what you want to know:** pick two details out of length, plays, year, genre, BPM, key, track number and album, plus one to three lines, cover size, file type, heart and the on-this-phone mark.
+- **Choose what a tap, a hold and each swipe do** on a song, whether playing opens the full player, and which page Ondalune opens on.
+- **Four player backgrounds** in the cover's colours: Tide, Lava lamp, Orbits and Stardust. In Orbits the next song's cover is the ball in the middle and the two after it circle it like comets; when the song changes, each moves up a place.
+- **More in Appearance:** a colour of your own for the whole app, palette style and contrast, 13 cover shapes with their own choice for lists, cover outlines, list and badge styles, and springy or calm motion.
+- **Eight layouts and six shape sets for Your Mix on Home**, or a new style with each mix. Hold a cover or the play button to change it.
+
+### Changed
+- An artist's portrait, and an album's cover with the Banner header, start at the top edge of the screen with the header on them. The rest of the page is a blur of the same picture.
+- On tablets the navigation rail and sidebar are clear, so they stand on the page's own background.
+- The Orbits background, if you use it, is the new one above.
+- Comic's dots stay in place and gently change their ink; Glass is one smooth sheet.
+- The launch waves return to the shrinking logo while Home's covers and controls bounce into place, and Your Mix's covers pop in again with each new mix.
+- The Haptics switch is now in Appearance → Feel.
+
+### Fixed
+- Restoring a backup could close the app, and keep closing it at every start, when a sound setting such as speed or bass was at a whole number. Restoring works now, and an app already caught by this starts again after updating.
+- Swiping a song did its action several times over, so a swipe could add a favourite and take it straight off again. One swipe now does it once, when you lift your finger, and dragging back calls it off.
+
 ## 2.3.1 (2026-12-15)
 
 ### Changed

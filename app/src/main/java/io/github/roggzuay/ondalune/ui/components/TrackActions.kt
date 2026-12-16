@@ -177,7 +177,9 @@ fun TrackOptionsSheet(
     tracks: List<SubsonicTrack>,
     downloads: Map<String, SubsonicDownloadEntity>,
     onSelect: (() -> Unit)?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Plays the song here, when a tap on its row was told to do something else. */
+    onPlay: (() -> Unit)? = null
 ) {
     val actions = LocalTrackActions.current ?: return
     val single = tracks.singleOrNull()
@@ -225,6 +227,7 @@ fun TrackOptionsSheet(
             }
             HorizontalDivider()
 
+            if (onPlay != null) SheetItem(Icons.Filled.PlayArrow, "Play", "option_play") { run(onPlay) }
             SheetItem(Icons.Filled.PlaylistPlay, "Play next", "option_play_next") { run { actions.playNext(tracks) } }
             SheetItem(Icons.AutoMirrored.Filled.QueueMusic, "Add to queue", "option_add_queue") { run { actions.addToQueue(tracks) } }
             SheetItem(

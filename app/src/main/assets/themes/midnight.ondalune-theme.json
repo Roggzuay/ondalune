@@ -1,0 +1,76 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "e927b9ec-10d4-4238-9696-a92f58a54556",
+  "name": "Midnight",
+  "author": "Ondalune",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "black",
+    "source": "cover",
+    "seed": "#FF6B5B",
+    "palette": "neutral",
+    "contrast": 0
+  },
+  "text": {
+    "header": "spaceGrotesk",
+    "body": "spaceGrotesk",
+    "monoBadges": true,
+    "eyebrows": false
+  },
+  "shapes": {
+    "corners": "studio",
+    "art": "squircle",
+    "rowArt": "squircle",
+    "artBorder": true,
+    "standardShapes": false
+  },
+  "lists": {
+    "cardRows": false,
+    "cardTiles": true,
+    "shelfPlayButtons": false,
+    "nowPlayingRow": "fixed",
+    "codecBadges": true,
+    "centreTiles": false
+  },
+  "home": {
+    "sections": "default"
+  },
+  "hero": {
+    "layout": "skyline",
+    "shapes": "classic",
+    "variety": "fixed"
+  },
+  "player": {
+    "background": "artworkGlow",
+    "seekBar": "squiggly",
+    "remainingTime": false,
+    "formatBadge": true,
+    "starButton": true
+  },
+  "navigation": {
+    "dock": "standard",
+    "hideMiniPlayerOnScroll": true,
+    "transparency": 90
+  },
+  "feel": {
+    "motion": "expressive",
+    "haptics": true
+  },
+  "library": {
+    "spacing": "tight"
+  },
+  "album": {
+    "header": "banner",
+    "coverSize": "normal",
+    "titlePlace": "start",
+    "boldTitle": false,
+    "backdrop": "plain",
+    "dim": 60
+  },
+  "artist": {
+    "headerHeight": 100,
+    "titlePlace": "start",
+    "boldTitle": false
+  }
+}

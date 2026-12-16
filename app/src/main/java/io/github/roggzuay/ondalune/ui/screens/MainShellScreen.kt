@@ -2,12 +2,31 @@
 
 package io.github.roggzuay.ondalune.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import io.github.roggzuay.ondalune.ui.components.rollsUp
+import io.github.roggzuay.ondalune.ui.components.NavigationBallBar
+import io.github.roggzuay.ondalune.ui.components.NavigationBallState
+import io.github.roggzuay.ondalune.ui.components.belowTopBar
+import io.github.roggzuay.ondalune.ui.components.LocalTopBarRoom
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.widthIn
+import io.github.roggzuay.ondalune.ui.screens.appearance.LocalPageEditor
+import io.github.roggzuay.ondalune.ui.screens.appearance.PageEditor
+import io.github.roggzuay.ondalune.ui.components.shortcuts
+import io.github.roggzuay.ondalune.data.model.NavLabels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.roggzuay.ondalune.ui.components.LocalMotionArtwork
 import io.github.roggzuay.ondalune.ui.components.LocalPageBackdrop
 import io.github.roggzuay.ondalune.ui.components.PageBackdrop
 import io.github.roggzuay.ondalune.ui.components.ShellAlbumBackdrop
+import io.github.roggzuay.ondalune.ui.components.entries
+import io.github.roggzuay.ondalune.ui.components.entryFor
+import io.github.roggzuay.ondalune.data.model.NavigationLayout
 import io.github.roggzuay.ondalune.ui.components.MotionArtworkUi
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -15,7 +34,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.positionInWindow
 import io.github.roggzuay.ondalune.ui.components.LauncherIconGeometry
-import io.github.roggzuay.ondalune.ui.theme.buildOndaluneColorScheme
+import io.github.roggzuay.ondalune.ui.theme.appSeedHex
+import io.github.roggzuay.ondalune.ui.theme.rememberSeededScheme
+import io.github.roggzuay.ondalune.ui.theme.styleSpec
 import io.github.roggzuay.ondalune.ui.theme.LocalSongScheme
 import io.github.roggzuay.ondalune.data.model.AppColorSource
 import io.github.roggzuay.ondalune.data.model.AppThemeMode
@@ -160,6 +181,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -219,6 +241,9 @@ object OndaluneLaunchIntroTracker {
     /** True while the intro is on screen. */
     val playing = MutableStateFlow(false)
 
+    /** Shared by Home's draw layers while the logo recedes; 1 outside a cold icon launch. */
+    var homeReveal by mutableFloatStateOf(1f)
+
     /**
      * True once this start's intro is over, or it was decided there is none. Launch work that
      * would stutter the intro (the library sync, the folder rescan) waits for it.
@@ -237,6 +262,7 @@ object OndaluneLaunchIntroTracker {
         straightToDestination.value = straight
         if (straight) {
             hasShownInProcess = true
+            homeReveal = 1f
             playing.value = false
             settled.value = true
             splashGone.value = true
@@ -246,6 +272,7 @@ object OndaluneLaunchIntroTracker {
     fun shouldPlayIntroOnColdStart(reducedMotion: Boolean): Boolean {
         if (reducedMotion) {
             hasShownInProcess = true
+            homeReveal = 1f
             settled.value = true
             return false
         }
@@ -254,6 +281,7 @@ object OndaluneLaunchIntroTracker {
             return false
         }
         hasShownInProcess = true
+        homeReveal = 0f
         playing.value = true
         return true
     }
@@ -263,6 +291,7 @@ object OndaluneLaunchIntroTracker {
 
     fun markCompleted() {
         hasShownInProcess = true
+        homeReveal = 1f
         playing.value = false
         settled.value = true
     }
@@ -271,6 +300,7 @@ object OndaluneLaunchIntroTracker {
 
     fun resetForTesting() {
         hasShownInProcess = false
+        homeReveal = 1f
         playing.value = false
         settled.value = false
         straightToDestination.value = false
@@ -281,7 +311,7 @@ object OndaluneLaunchIntroTracker {
 }
 
 @Composable
-fun OndaluneMainShell(viewModel: OndaluneViewModel) {
+fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri? = null, onThemeOpened: () -> Unit = {}) {
     val servers by viewModel.servers.collectAsStateWithLifecycle()
     val allTracks by viewModel.tracks.collectAsStateWithLifecycle()
     val tracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
@@ -294,9 +324,22 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     val folders by viewModel.filteredFolders.collectAsStateWithLifecycle()
 
     val currentDestination by viewModel.currentDestination.collectAsStateWithLifecycle()
+    var pendingThemeUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val themeSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val themeApplyCount by viewModel.themeController.applyCount.collectAsStateWithLifecycle()
     // The Settings page open inside Settings; its title and back arrow are in the top bar.
     var settingsSection by rememberSaveable { mutableStateOf<SettingsExpandableSection?>(null) }
     LaunchedEffect(currentDestination) { if (currentDestination != PrimaryDestination.SETTINGS) settingsSection = null }
+    LaunchedEffect(openedTheme) {
+        if (openedTheme != null) {
+            pendingThemeUri = openedTheme.toString()
+            viewModel.setPlayerExpanded(false)
+            viewModel.updateSearchQuery("")
+            viewModel.selectDestination(PrimaryDestination.SETTINGS)
+            settingsSection = SettingsExpandableSection.APPEARANCE_THEME
+            onThemeOpened()
+        }
+    }
     val selectedListType by viewModel.selectedAlbumListType.collectAsStateWithLifecycle()
     val libraryFilterTab by viewModel.libraryFilterTab.collectAsStateWithLifecycle()
     val libraryViewMode by viewModel.libraryViewMode.collectAsStateWithLifecycle()
@@ -348,6 +391,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
     val isAppIconSettingsOpen by viewModel.isAppIconSettingsOpen.collectAsStateWithLifecycle()
     val showServerOnboarding by viewModel.showServerOnboarding.collectAsStateWithLifecycle()
     val whatsNew by viewModel.updates.whatsNew.collectAsStateWithLifecycle()
+    val whatsNewAsked by viewModel.updates.whatsNewAsked.collectAsStateWithLifecycle()
     // Opened from a notification, file or link: nothing goes on top of what was asked for.
     val straightToDestination by OndaluneLaunchIntroTracker.straightToDestination.collectAsStateWithLifecycle()
     // Release pages and other intros wait for the launch intro to finish.
@@ -401,6 +445,12 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
     var searchOpen by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     /** A tab press leaves search; pressing the open tab again otherwise takes it back to its top. */
+    // Songs, albums and playlists started from a page; the player opens over them if that's asked for.
+    fun openPlayerIfAsked() { if (customizationSettings.pages.actions.expandPlayer) viewModel.setPlayerExpanded(true) }
+    fun startTrack(track: SubsonicTrack, queue: List<SubsonicTrack>? = null) { viewModel.playback.playTrack(track, queue); openPlayerIfAsked() }
+    fun startAlbum(id: String, shuffle: Boolean) { viewModel.playback.playAlbum(id, shuffle); openPlayerIfAsked() }
+    fun startPlaylist(playlist: SubsonicPlaylist, startAt: SubsonicTrack? = null) { viewModel.playback.playPlaylist(playlist, startAt); openPlayerIfAsked() }
+
     fun openTab(dest: PrimaryDestination) {
         val searching = searchOpen || searchQuery.isNotEmpty()
         if (searching) {
@@ -576,57 +626,44 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
 
     if (currentDestination != PrimaryDestination.HOME && !anyModalOpen && !anySubDetailOpen) {
         BackHandler {
-            viewModel.selectDestination(PrimaryDestination.HOME)
+            // A page that isn't on the bar was opened from Library, so Back returns there.
+            val fromLibrary = currentDestination != PrimaryDestination.SETTINGS &&
+                currentDestination.route !in customizationSettings.navigationLayout.sanitized().ids
+            viewModel.selectDestination(if (fromLibrary) PrimaryDestination.LIBRARY else PrimaryDestination.HOME)
         }
     }
     // Back from the recent searches closes the search; from results it is the results' own.
     BackHandler(enabled = searchOpen && searchQuery.isBlank()) { searchOpen = false }
 
-    // Primary bottom navigation: Home - Library - Favourites - Playlists - Artists (Settings lives in the top bar)
-    val navItems = remember {
-        listOf(
-            ExpressiveNavItem(
-                id = PrimaryDestination.HOME,
-                label = PrimaryDestination.HOME.label,
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
-                testTag = "nav_tab_home"
-            ),
-            ExpressiveNavItem(
-                id = PrimaryDestination.LIBRARY,
-                label = PrimaryDestination.LIBRARY.label,
-                selectedIcon = Icons.Filled.LibraryMusic,
-                unselectedIcon = Icons.Outlined.LibraryMusic,
-                testTag = "nav_tab_library"
-            ),
-            ExpressiveNavItem(
-                id = PrimaryDestination.FAVOURITES,
-                label = PrimaryDestination.FAVOURITES.label,
-                selectedIcon = Icons.Filled.Favorite,
-                unselectedIcon = Icons.Outlined.FavoriteBorder,
-                testTag = "nav_tab_favourites"
-            ),
-            ExpressiveNavItem(
-                id = PrimaryDestination.PLAYLISTS,
-                label = PrimaryDestination.PLAYLISTS.label,
-                selectedIcon = Icons.AutoMirrored.Filled.QueueMusic,
-                unselectedIcon = Icons.AutoMirrored.Outlined.QueueMusic,
-                testTag = "nav_tab_playlists"
-            ),
-            ExpressiveNavItem(
-                id = PrimaryDestination.ARTISTS,
-                label = PrimaryDestination.ARTISTS.label,
-                selectedIcon = Icons.Filled.Person,
-                unselectedIcon = Icons.Outlined.Person,
-                testTag = "nav_tab_artists"
-            )
-        )
+    // The bar's destinations in the person's own order. Search opens the search field over the
+    // page instead of leaving it.
+    val navLayout = customizationSettings.navigationLayout.sanitized()
+    val navItems = remember(navLayout) { navLayout.entries() }
+    val pageOptions = customizationSettings.pages
+    val sampleSong = tracks.firstOrNull()
+    val pageEditor = remember(pageOptions, customizationSettings.showCodecBadgesInLists, sampleSong) {
+        PageEditor(pageOptions, customizationSettings.showCodecBadgesInLists, sampleSong, viewModel.settings::setPages, viewModel.settings::setCodecBadgesInLists)
+    }
+    val libraryShortcuts = remember(pageOptions.library, navLayout) { pageOptions.library.shortcuts(navLayout) }
+    // A tab taken out of Library's row can't stay the open one: there'd be no way to tell, or to leave it.
+    LaunchedEffect(libraryShortcuts, libraryFilterTab) {
+        if (libraryShortcuts.none { it.name == libraryFilterTab.name }) {
+            viewModel.selectLibraryFilterTab(LibraryFilterTab.valueOf(libraryShortcuts.first { it.isList }.name))
+        }
+    }
+    val navSelected = if (searchOpen && NavigationLayout.Search in navLayout.ids) NavigationLayout.Search
+        else navLayout.entryFor(currentDestination.route).orEmpty()
+    fun openNavEntry(id: String) {
+        if (id == NavigationLayout.Search) searchOpen = true
+        else PrimaryDestination.entries.firstOrNull { it.route == id }?.let(::openTab)
     }
 
     val context = LocalContext.current
     val hazeState = rememberHazeState()
     // An open album page's blurred cover, drawn here so it also lies behind the top bar.
     val pageBackdrop = remember { PageBackdrop() }
+    val navigationBall = remember { NavigationBallState() }
+    LaunchedEffect(isPlayerExpanded) { if (isPlayerExpanded) navigationBall.open = false }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
@@ -690,6 +727,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
         LocalMotionArtwork provides motionArtwork,
         LocalHapticFeedbackManager provides hapticManager,
         LocalTrackActions provides trackActions,
+        LocalPageEditor provides pageEditor,
         LocalHold provides { target: HoldTarget -> hapticManager.performSubtleTick(); held = target },
         LocalTrackSelection provides trackSelection,
         LocalDownloads provides downloadsMap,
@@ -711,28 +749,39 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
             AppThemeMode.LIGHT -> false
             AppThemeMode.DARK, AppThemeMode.AMOLED -> true
         }
-        val songScheme = remember(artworkPalette.seedHex, appDark, customizationSettings.themeMode) {
-            buildOndaluneColorScheme(context, artworkPalette.seedHex, appDark, customizationSettings.themeMode == AppThemeMode.AMOLED)
-        }
+        val songScheme = rememberSeededScheme(
+            artworkPalette.seedHex, appDark, customizationSettings.themeMode == AppThemeMode.AMOLED,
+            customizationSettings.paletteStyle, customizationSettings.contrast
+        )
         // Follow the cover: every page is painted from the playing song, so the whole app shifts
         // with the music. One steady colour: the app keeps the phone's palette and only the player
-        // and the playing song's buttons wear the cover. An artist page still wins over both.
-        val followsCover = customizationSettings.appColorSource == AppColorSource.COVER
-        val appSeedHex = portraitTheme?.seedHex ?: artworkPalette.seedHex.takeIf { followsCover }
-        CompositionLocalProvider(LocalArtworkPalette provides artworkPalette, LocalSongScheme provides songScheme, LocalPageBackdrop provides pageBackdrop) {
+        // and the playing song's buttons wear the cover. My colour: the same, from a colour you
+        // picked. An artist page still wins over all three.
+        val appSeed = appSeedHex(portraitTheme?.seedHex, artworkPalette.seedHex, customizationSettings)
+        CompositionLocalProvider(
+            LocalArtworkPalette provides artworkPalette,
+            LocalSongScheme provides songScheme,
+            LocalPageBackdrop provides pageBackdrop,
+            LocalLaunchReveal provides { OndaluneLaunchIntroTracker.homeReveal }
+        ) {
         OndaluneExpressiveTheme(
-            seedHex = appSeedHex,
+            seedHex = appSeed,
             // A change of where the colours come from fades; a new cover under "follow the cover"
             // switches at once, so a track change never stutters the whole app.
-            transitionKey = when {
+            transitionKey = "theme:$themeApplyCount:" + when {
                 portraitTheme != null -> "artist:$portraitUrl"
-                followsCover -> "cover"
+                customizationSettings.appColorSource == AppColorSource.COVER -> "cover"
+                customizationSettings.appColorSource == AppColorSource.CUSTOM -> "custom:${customizationSettings.colorSeedHex}"
                 else -> "app"
             },
             themeMode = customizationSettings.themeMode,
             cornerStylePreset = customizationSettings.cornerStylePreset,
             headerFont = customizationSettings.headerFont,
             bodyFont = customizationSettings.bodyFont,
+            spec = remember(customizationSettings) { customizationSettings.styleSpec() },
+            motionStyle = customizationSettings.motionStyle,
+            palette = customizationSettings.paletteStyle,
+            contrast = customizationSettings.contrast
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -742,9 +791,13 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                 val isExpandedScreen = maxWidth >= 640.dp
                 val isTabletScreen = maxWidth >= TabletMinWidthDp.dp
 
-                ShellAlbumBackdrop(pageBackdrop, shownPage.albumId, hazeState)
+                ShellAlbumBackdrop(pageBackdrop, shownPage.albumId, hazeState, shownPage.artistId)
                 Scaffold(
-                    modifier = Modifier.graphicsLayer { scaleX = homeZoom; scaleY = homeZoom },
+                    modifier = Modifier.graphicsLayer {
+                        val zoom = homeZoom * (1f + 0.08f * (1f - OndaluneLaunchIntroTracker.homeReveal))
+                        scaleX = zoom; scaleY = zoom
+                    },
+                    snackbarHost = { androidx.compose.material3.SnackbarHost(themeSnackbar) },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     // The box above already paints the page colour; clear here lets an album's
                     // cover show through the top bar.
@@ -759,6 +812,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                         val artistPageShown = shownPage.detailKey?.startsWith("artist:") == true
                         AnimatedVisibility(
                             visible = shownPortraits.isEmpty() || !artistPageShown || trackSelection.active,
+                            modifier = Modifier.launchArrival(y = (-72).dp).rollsUp(navigationBall),
                             enter = fadeIn(),
                             exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
                         ) {
@@ -779,6 +833,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                             onOpenFilters = { filterSheetOpen = true },
                             onOpenSettings = { viewModel.selectDestination(PrimaryDestination.SETTINGS) },
                             onDismissBanner = viewModel::dismissBanner,
+                            showSearch = pageOptions.nav.searchButton || NavigationLayout.Search !in navLayout.ids,
                             // On a tablet the open section sits beside the list: nothing to go back to.
                             onBack = if (currentDestination == PrimaryDestination.SETTINGS && settingsSection != null && !isTabletWidth()) {
                                 { settingsSection = null }
@@ -807,6 +862,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .launchArrival(y = 120.dp, order = 2)
                                     // Standard dock: the mini player and the bar share one lightly
                                     // blurred ground, so the page passes under a single surface.
                                     .then(if (blendedDock) Modifier.blendedBar(hazeState) else Modifier)
@@ -831,9 +887,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                     )
                                 }
 
-                                AnimatedVisibility(
+                                val miniPlayer = @Composable { androidx.compose.animation.AnimatedVisibility(
                                     visible = miniPlayerTrack != null &&
                                         !(customizationSettings.hideMiniPlayerOnScroll && miniPlayerScrolledAway),
+                                    modifier = Modifier.rollsUp(navigationBall),
                                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
                                 ) {
@@ -854,70 +911,91 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             sheet = playerSheet
                                         )
                                     }
-                                }
+                                } }
 
-                                ExpressiveNavigationDock(
+                                val dock = @Composable { ExpressiveNavigationDock(
                                     items = navItems,
-                                    selectedId = currentDestination,
+                                    selectedId = navSelected,
                                     dockStyle = customizationSettings.dockStyle,
+                                    navigationLayout = navLayout,
                                     hazeState = hazeState,
-                                    onSelect = ::openTab
-                                )
+                                    ballState = navigationBall,
+                                    onSelect = ::openNavEntry
+                                ) }
+                                if (customizationSettings.dockStyle == DockStyle.BALL) {
+                                    NavigationBallBar(navigationBall, miniPlayer, dock)
+                                } else {
+                                    miniPlayer()
+                                    dock()
+                                }
                             }
                         }
                     }
                 ) { innerPadding ->
+                    val topBarRoom = remember(innerPadding) { { innerPadding.calculateTopPadding() } }
+                    // No bottom inset: lists scroll under the dock and mini player (every tab
+                    // ends with room for them), which is what makes the Standard dock see-through.
+                    // Nor a top one: each page keeps clear of the bar itself, so one with a picture
+                    // edge to edge can run it on up behind the bar.
                     Row(
-                        // No bottom inset: lists scroll under the dock and mini player (every tab
-                        // ends with room for them), which is what makes the Standard dock see-through.
-                        // The top bar's height is read while laying out, not while composing: a page
-                        // that comes back with the bar is measured at its real height from its first
-                        // frame, so its list reopens where it was left instead of clamping to the top.
-                        modifier = Modifier
+                        Modifier
                             .fillMaxSize()
-                            .layout { measurable, constraints ->
-                                val top = innerPadding.calculateTopPadding().roundToPx()
-                                val placeable = measurable.measure(constraints.offset(vertical = -top))
-                                layout(placeable.width, placeable.height + top) { placeable.place(0, top) }
-                            }
+                            // Touching the page rolls the Ball bar up, and still does what it was for.
+                            .rollsUp(navigationBall)
                     ) {
-                        if (isTabletScreen) {
-                            // Pages without the top bar (an artist's) leave its room, so the tabs stay put.
-                            // 76 dp: the bar's own height under the status bar (OndaluneTopBar).
-                            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                            var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
-                            TabletSidebar(
-                                destinations = navItems.map { it.id },
-                                current = currentDestination,
-                                icon = ::destinationIcon,
-                                onOpen = ::openTab,
-                                expanded = sidebarExpanded,
-                                onExpandedChange = { sidebarExpanded = it },
-                                topGap = { (statusTop + 76.dp - innerPadding.calculateTopPadding()).coerceAtLeast(0.dp) }
-                            )
-                        } else if (isExpandedScreen) {
-                            NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxHeight()
-                            ) {
-                                Spacer(modifier = Modifier.height(16.dp))
-                                navItems.map { it.id }.forEach { dest ->
-                                    val selected = dest == currentDestination
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = { openTab(dest) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = destinationIcon(dest, selected),
-                                                contentDescription = dest.label
-                                            )
-                                        },
-                                        label = { Text(dest.label) },
-                                        modifier = Modifier.testTag("nav_rail_${dest.route}")
-                                    )
+                        val rail: @Composable () -> Unit = {
+                            if (isTabletScreen) {
+                                // Pages without the top bar (an artist's) leave its room, so the tabs stay put.
+                                // 76 dp: the bar's own height under the status bar (OndaluneTopBar).
+                                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                                var sidebarExpanded by rememberSaveable { mutableStateOf(true) }
+                                TabletSidebar(
+                                    entries = navItems,
+                                    current = navSelected.ifEmpty { currentDestination.route },
+                                    onRight = pageOptions.nav.railOnRight,
+                                    onOpen = ::openNavEntry,
+                                    expanded = sidebarExpanded,
+                                    onExpandedChange = { sidebarExpanded = it },
+                                    modifier = Modifier.belowTopBar(topBarRoom),
+                                    topGap = { (statusTop + 76.dp - innerPadding.calculateTopPadding()).coerceAtLeast(0.dp) }
+                                )
+                            } else if (isExpandedScreen) {
+                                NavigationRail(
+                                    // On the page itself, like the phone's bar: no slab of its own
+                                    // beside an album's cover.
+                                    containerColor = Color.Transparent,
+                                    // It stands under the top bar, which has the status bar's room.
+                                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                                    modifier = Modifier.belowTopBar(topBarRoom).fillMaxHeight().widthIn(min = 96.dp).testTag("navigation_rail")
+                                ) {
+                                    // Six icons are more than a small phone held sideways has height for.
+                                    Column(
+                                        Modifier.verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    navItems.forEach { entry ->
+                                        val selected = entry.id == navSelected
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { openNavEntry(entry.id) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) entry.selectedIcon else entry.unselectedIcon,
+                                                    contentDescription = entry.label
+                                                )
+                                            },
+                                            label = if (pageOptions.nav.labels == NavLabels.NEVER) null else ({ Text(entry.label) }),
+                                            alwaysShowLabel = pageOptions.nav.labels == NavLabels.ALWAYS,
+                                            modifier = Modifier.testTag("nav_rail_${entry.id}")
+                                        )
+                                    }
+                                    }
                                 }
                             }
                         }
+                        if (!pageOptions.nav.railOnRight) rail()
 
                         Column(modifier = Modifier.weight(1f).nestedScroll(miniPlayerScrollWatcher)) {
                             val reducedMotion = LocalReducedMotion.current
@@ -940,6 +1018,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                     .hazeSource(hazeState),
                                 label = "mainTabTransition"
                             ) { nav ->
+                                CompositionLocalProvider(LocalTopBarRoom provides topBarRoom) {
+                                Box(Modifier.fillMaxSize().belowTopBar(topBarRoom)) {
                                 pageStates.SaveableStateProvider(nav.key) {
                                 // Render the snapshot this content was created for, so an outgoing
                                 // detail screen keeps its content while it animates away.
@@ -974,14 +1054,14 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                         onClearSearch = { viewModel.updateSearchQuery("") },
                                         onCloseSearch = { viewModel.updateSearchQuery(""); searchOpen = false },
                                         // Opening or playing a result is what puts the search on the recent list.
-                                        onPlayTrack = { track, queueCtx -> viewModel.rememberSearch(); viewModel.playback.playTrack(track, queueCtx) },
+                                        onPlayTrack = { track, queueCtx -> viewModel.rememberSearch(); startTrack(track, queueCtx) },
                                         onToggleStarTrack = viewModel::toggleStarTrack,
                                         onOpenAlbum = { if (it != null) viewModel.rememberSearch(); viewModel.openAlbumDetail(it) },
-                                        onPlayAlbum = { id, shuffle -> viewModel.rememberSearch(); viewModel.playback.playAlbum(id, shuffle) },
+                                        onPlayAlbum = { id, shuffle -> viewModel.rememberSearch(); startAlbum(id, shuffle) },
                                         onOpenArtist = { if (it != null) viewModel.rememberSearch(); viewModel.openArtistDetail(it) },
                                         onOpenGenre = { if (it != null) viewModel.rememberSearch(); viewModel.openGenreDetail(it) },
                                         onOpenFolder = { if (it != null) viewModel.rememberSearch(); viewModel.openFolderDetail(it) },
-                                        onPlayPlaylist = { viewModel.rememberSearch(); viewModel.playback.playPlaylist(it) }
+                                        onPlayPlaylist = { viewModel.rememberSearch(); startPlaylist(it) }
                                     )
                                 } else if (searchOpen && destination != PrimaryDestination.SETTINGS) {
                                     RecentSearchesPanel(
@@ -1009,11 +1089,11 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onCloseAlbumDetail = {
                                                 viewModel.openAlbumDetail(null)
                                             },
-                                            onPlayAlbum = viewModel.playback::playAlbum,
-                                            onPlayTrack = { track -> viewModel.playback.playTrack(track, tracks) },
+                                            onPlayAlbum = ::startAlbum,
+                                            onPlayTrack = { track -> startTrack(track, tracks) },
                                             onToggleStarTrack = viewModel::toggleStarTrack,
                                             onOpenSonicLab = { viewModel.setSonicLabSheetOpen(true) },
-                                            onStartSmartShuffle = viewModel::playYourMix,
+                                            onStartSmartShuffle = { viewModel.playYourMix().also { openPlayerIfAsked() } },
                                             onNewYourMix = { viewModel.playYourMix(fresh = true) },
                                             onOpenPlayerFromMix = {
                                                 playerSheet.fromHero = true
@@ -1021,7 +1101,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             },
                                             homeSections = customizationSettings.homeSections,
                                             soundPlays = soundPlays,
-                                            onPlaySound = viewModel::playWithSound,
+                                            onPlaySound = { viewModel.playWithSound(it); openPlayerIfAsked() },
                                             onOpenSoundProfiles = { viewModel.setSoundProfilesOpen(true) },
                                             onSetHomeSections = viewModel.settings::setHomeSections,
                                             onResetHomeSections = viewModel.settings::resetHomeSections,
@@ -1031,7 +1111,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             scrollToTopSignal = scrollToTopSignal,
                                             openShelf = openHomeShelf,
                                             onOpenShelf = viewModel::openHomeShelf,
-                                            onPlayTrackFrom = { track, queue -> viewModel.playback.playTrack(track, queue) },
+                                            onPlayTrackFrom = { track, queue -> startTrack(track, queue) },
                                             availableUpdate = availableUpdate,
                                             onViewUpdate = viewModel.updates::showUpdateDetails,
                                             onLaterUpdate = viewModel.updates::dismissUpdate,
@@ -1044,7 +1124,9 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onDismissDownloadsHint = viewModel::dismissDownloadsHint,
                                             listState = homeListState,
                                             heroLaunch = heroLaunch,
-                                            onPlayMix = viewModel::playMix,
+                                            settings = customizationSettings,
+                                            look = remember(viewModel, pendingThemeUri) { viewModel.settings.lookActions(viewModel.themeController, themeSnackbar, pendingThemeUri) { pendingThemeUri = null } },
+                                            onPlayMix = { viewModel.playMix(it); openPlayerIfAsked() },
                                             onMakeAMix = { viewModel.setMixSeedOpen(true) }
                                         )
                                     }
@@ -1061,8 +1143,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             genres = genres,
                                             folders = folders,
                                             activeTab = libraryFilterTab,
-                                            // Artists and Playlists have their own tabs in the bottom bar.
-                                            visibleTabs = LibraryFilterTab.entries - LibraryFilterTab.ARTISTS - LibraryFilterTab.PLAYLISTS,
+                                            shortcuts = libraryShortcuts,
+                                            onOpenPage = ::openNavEntry,
                                             scrollToTopSignal = scrollToTopSignal,
                                             viewMode = libraryViewMode,
                                             sortOption = librarySortOption,
@@ -1083,10 +1165,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onOpenArtist = viewModel::openArtistDetail,
                                             onOpenGenre = viewModel::openGenreDetail,
                                             onOpenFolder = viewModel::openFolderDetail,
-                                            onPlayAlbum = viewModel.playback::playAlbum,
-                                            onPlayTrack = viewModel.playback::playTrack,
+                                            onPlayAlbum = ::startAlbum,
+                                            onPlayTrack = ::startTrack,
                                             onToggleStarTrack = viewModel::toggleStarTrack,
-                                            onPlayPlaylist = viewModel.playback::playPlaylist,
+                                            onPlayPlaylist = ::startPlaylist,
                                             onCreatePlaylist = viewModel::createPlaylist,
                                             onDeletePlaylist = viewModel::deletePlaylist,
                                             downloadsMap = downloadsMap,
@@ -1112,7 +1194,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             folders = folders,
                                             activeTab = LibraryFilterTab.ARTISTS,
                                             scrollToTopSignal = scrollToTopSignal,
-                                            visibleTabs = listOf(LibraryFilterTab.ARTISTS),
+                                            artistsOnly = true,
                                             viewMode = viewModel.getTabPreference(artistsKey).viewMode,
                                             sortOption = viewModel.getTabPreference(artistsKey).sortOption,
                                             tabDisplayPreferences = tabDisplayPreferences,
@@ -1132,10 +1214,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onOpenArtist = viewModel::openArtistDetail,
                                             onOpenGenre = viewModel::openGenreDetail,
                                             onOpenFolder = viewModel::openFolderDetail,
-                                            onPlayAlbum = viewModel.playback::playAlbum,
-                                            onPlayTrack = viewModel.playback::playTrack,
+                                            onPlayAlbum = ::startAlbum,
+                                            onPlayTrack = ::startTrack,
                                             onToggleStarTrack = viewModel::toggleStarTrack,
-                                            onPlayPlaylist = viewModel.playback::playPlaylist,
+                                            onPlayPlaylist = ::startPlaylist,
                                             onCreatePlaylist = viewModel::createPlaylist,
                                             onDeletePlaylist = viewModel::deletePlaylist,
                                             downloadsMap = downloadsMap,
@@ -1154,7 +1236,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             tracks = tracks,
                                             currentTrackId = currentTrack?.id,
                                             isPlaying = isPlaying,
-                                            onPlayPlaylist = viewModel.playback::playPlaylist,
+                                            onPlayPlaylist = ::startPlaylist,
                                             onCreatePlaylist = viewModel::createPlaylist,
                                             onDeletePlaylist = viewModel::deletePlaylist,
                                             onToggleStarTrack = viewModel::toggleStarTrack,
@@ -1179,7 +1261,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             isPlaying = isPlaying,
                                             selectedAlbumId = selectedAlbumId,
                                             onSelectFilter = viewModel::selectFavouritesFilterTab,
-                                            onPlayTrack = { trk, ctx -> viewModel.playback.playTrack(trk, ctx) },
+                                            onPlayTrack = { trk, ctx -> startTrack(trk, ctx) },
                                             onToggleStarTrack = viewModel::toggleStarTrack,
                                             onOpenAlbum = { albumId ->
                                                 viewModel.openAlbumDetail(albumId)
@@ -1187,7 +1269,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onCloseAlbumDetail = {
                                                 viewModel.openAlbumDetail(null)
                                             },
-                                            onPlayAlbum = viewModel.playback::playAlbum,
+                                            onPlayAlbum = ::startAlbum,
                                             onSmartShuffleTracks = { favTracks ->
                                                 viewModel.playback.startSmartShuffleSession(favTracks)
                                             },
@@ -1216,7 +1298,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             savedSounds = savedSounds,
                                             onSetAutoApplySoundProfiles = viewModel.settings::setAutoApplySoundProfiles,
                                             onSetKeepSoundHistory = viewModel.settings::setKeepSoundHistory,
-                                            onPlaySavedSound = viewModel::playSavedSound,
+                                            onPlaySavedSound = { viewModel.playSavedSound(it); openPlayerIfAsked() },
                                             onForgetSavedSound = { viewModel.forgetSoundProfile(it.profile) },
                                             onOpenSoundProfiles = { viewModel.setSoundProfilesOpen(true) },
                                             castSupported = viewModel.cast.supported,
@@ -1242,6 +1324,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             onResetHomeSections = viewModel.settings::resetHomeSections,
                                             onSetAnimatedSquiggly = viewModel.settings::setAnimatedSquigglyWave,
                                             onSetHapticFeedback = viewModel.settings::setHapticFeedbackEnabled,
+                                            look = remember(viewModel, pendingThemeUri) { viewModel.settings.lookActions(viewModel.themeController, themeSnackbar, pendingThemeUri) { pendingThemeUri = null } },
+                                            shelves = homeShelves,
                                             onSetHighRefreshRate120Hz = viewModel::setHighRefreshRate120Hz,
                                             shuffleMode = shuffleMode,
                                             onSetShuffleMode = viewModel.playback::setShuffleMode,
@@ -1276,6 +1360,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                             availableUpdate = availableUpdate,
                                             updateCheckStatus = updateCheckStatus,
                                             onCheckForUpdatesNow = viewModel.updates::checkForUpdatesNow,
+                                            onShowWhatsNew = viewModel.updates::showWhatsNew,
                                             onSetUpdateNotifications = viewModel.updates::setUpdateNotifications,
                                             onSetUpdatePrereleases = viewModel.updates::setUpdatePrereleases,
                                             previousVersion = previousVersion,
@@ -1316,6 +1401,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                     }
                                 }
                             }
+                                }
+                                }
                             }
 
                             if (isExpandedScreen && miniPlayerTrack != null) {
@@ -1334,6 +1421,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                                 }
                             }
                         }
+                        if (pageOptions.nav.railOnRight) rail()
                     }
                 }
 
@@ -1379,9 +1467,10 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                     // turns dark, so the title sits on the cover's own colour, not on white.
                     val lightApp = MaterialTheme.colorScheme.surface.luminance() > 0.5f
                     val coverIsDark = (artworkPalette.swatches.firstOrNull() ?: artworkPalette.seed).luminance() < 0.4f
-                    val playerScheme = if (lightApp && coverIsDark) remember(artworkPalette.seedHex) {
-                        buildOndaluneColorScheme(context, artworkPalette.seedHex, isDark = true, isAmoled = false)
-                    } else songScheme
+                    val playerScheme = if (lightApp && coverIsDark) rememberSeededScheme(
+                        artworkPalette.seedHex, isDark = true, isAmoled = false,
+                        customizationSettings.paletteStyle, customizationSettings.contrast
+                    ) else songScheme
                     if (activeTrack != null) MaterialTheme(colorScheme = playerScheme) { FadingColors {
                         PlaybackPosition(viewModel) { positionMs, durationMs ->
                             NowPlayingStudioOverlay(
@@ -1584,7 +1673,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                         onSetCrossfeed = viewModel::setCrossfeed,
                         vinylMode = customizationSettings.vinylMode,
                         onSetVinylMode = viewModel::setVinylMode,
-                        onPlayMix = viewModel::playMix,
+                        onPlayMix = { viewModel.playMix(it); openPlayerIfAsked() },
                         onEnableSongAnalysis = { viewModel.setSongAnalysis(true) },
                         onClose = { viewModel.setSonicLabSheetOpen(false) }
                     )
@@ -1609,9 +1698,9 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                         keepHistory = customizationSettings.keepSoundHistory,
                         onSetAutoApply = viewModel.settings::setAutoApplySoundProfiles,
                         onSetKeepHistory = viewModel.settings::setKeepSoundHistory,
-                        onPlaySaved = viewModel::playSavedSound,
+                        onPlaySaved = { viewModel.playSavedSound(it); openPlayerIfAsked() },
                         onForget = { viewModel.forgetSoundProfile(it.profile) },
-                        onPlaySound = viewModel::playWithSound,
+                        onPlaySound = { viewModel.playWithSound(it); openPlayerIfAsked() },
                         onClearHistory = viewModel::clearSoundHistory,
                         onOpenListeningStats = { viewModel.setListeningStatsOpen(true) },
                         onClose = { viewModel.setSoundProfilesOpen(false) }
@@ -1634,7 +1723,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                         decades = libraryDecades,
                         genres = libraryGenres.take(14).map { it.name },
                         energyUnavailable = !customizationSettings.songAnalysis,
-                        onPlay = viewModel::playMixSeed,
+                        onPlay = { viewModel.playMixSeed(it); openPlayerIfAsked() },
                         onEnableSongAnalysis = { viewModel.setSongAnalysis(true) },
                         onClose = { viewModel.setMixSeedOpen(false) }
                     )
@@ -1789,7 +1878,7 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel) {
                 // First launch after a major/minor update (1.1, 2.0): what changed.
                 // A release with pages (2.2) gets them full screen; any other gets the dialog.
                 // Left unseen when skipped for a notification or file, so it waits for the next open.
-                whatsNew?.takeIf { !showServerOnboarding && !straightToDestination && !introPlaying }?.let { notes ->
+                whatsNew?.takeIf { !showServerOnboarding && (!straightToDestination || whatsNewAsked) && !introPlaying }?.let { notes ->
                     val pages = io.github.roggzuay.ondalune.ui.components.releaseIntroPages(notes.version)
                     val youTubeSignIn by viewModel.youTubeSignIn.collectAsStateWithLifecycle()
                     if (pages != null) ReleaseIntro(
@@ -1978,14 +2067,14 @@ private const val SPLASH_CALLBACK_WAIT_MS = 900L
 private const val SPLASH_EXIT_WAIT_MS = 1_500L
 
 /**
- * The intro's timeline, about 1.8 s. The rings take their time and settle, the name arrives
- * while they are still travelling, and the intro lingers a moment before it fades.
+ * The intro's timeline, about 2 s. The name arrives while the rings travel outward, then
+ * the waves return and the logo recedes as Home arrives.
  */
 internal const val INTRO_RINGS_MS = 1_200
 internal const val INTRO_WORD_DELAY_MS = 360L
 internal const val INTRO_WORD_MS = 520
-internal const val INTRO_HOLD_MS = 160L
-internal const val INTRO_EXIT_MS = 420
+internal const val INTRO_HOLD_MS = 80L
+internal const val INTRO_EXIT_MS = 680
 
 /** Rings ease out like something set down rather than thrown. */
 private val IntroRingEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -2011,13 +2100,20 @@ internal suspend fun awaitSteadyFrames(count: Int = 4, frameTime: suspend () -> 
 }
 
 /**
- * Launch intro, once per cold start from the app icon (~1.8 s). Its first frame is the splash:
+ * Launch intro, once per cold start from the app icon (~2 s). Its first frame is the splash:
  * the Lunar O and its two grooves at the same centre and scale on the same colour. The grooves
- * then expand and fade once as rings, the wordmark fades in whole, and the intro fades to reveal
- * the app.
+ * expand as the wordmark arrives, then return into the receding logo as Home settles into place.
  */
 @Composable
 fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
+    var completed by remember { mutableStateOf(false) }
+    val latestOnFinished by rememberUpdatedState(onFinished)
+    val finish = {
+        if (!completed) {
+            completed = true
+            latestOnFinished()
+        }
+    }
     val rings = remember { Animatable(0f) }
     val word = remember { Animatable(0f) }
     val exit = remember { Animatable(0f) }
@@ -2034,7 +2130,7 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
         onDispose {
             io.github.roggzuay.ondalune.ui.theme.DarkFullScreen.active.value = false
             // Taken off screen early (a rotation, a notification): it does not start again.
-            onFinished()
+            finish()
         }
     }
 
@@ -2052,7 +2148,7 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
             }
             if (splash == null) {
                 exit.animateTo(1f, tween(150))
-                onFinished()
+                finish()
                 return@LaunchedEffect
             }
             withTimeoutOrNull(SPLASH_EXIT_WAIT_MS) { OndaluneLaunchIntroTracker.splashGone.first { it } }
@@ -2062,15 +2158,17 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
         // moment longer can't be seen, and the rings start once frames come evenly.
         withTimeoutOrNull(INTRO_STEADY_WAIT_MS) { awaitSteadyFrames { withFrameNanos { it } } }
         coroutineScope {
-            launch { rings.animateTo(1f, tween(INTRO_RINGS_MS, easing = IntroRingEasing)) }
+            launch { rings.animateTo(IntroOutwardProgress, tween(INTRO_RINGS_MS, easing = IntroRingEasing)) }
             launch {
                 delay(INTRO_WORD_DELAY_MS)
                 word.animateTo(1f, tween(INTRO_WORD_MS, easing = FastOutSlowInEasing))
             }
         }
         delay(INTRO_HOLD_MS)
-        exit.animateTo(1f, tween(INTRO_EXIT_MS, easing = FastOutSlowInEasing))
-        onFinished()
+        exit.animateTo(1f, tween(INTRO_EXIT_MS, easing = androidx.compose.animation.core.LinearEasing)) {
+            OndaluneLaunchIntroTracker.homeReveal = value
+        }
+        finish()
     }
 
     // The splash's icon view in this overlay's coordinates: where Android reported it, else
@@ -2087,8 +2185,10 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
             .fillMaxSize()
             // Full window, so this is (0, 0) in practice; measured in case a parent ever pads it.
             .onGloballyPositioned { origin = it.positionInWindow() }
-            .graphicsLayer { alpha = 1f - exit.value }
-            .background(background)
+            .drawBehind {
+                val fade = ((exit.value - 0.08f) / 0.78f).coerceIn(0f, 1f)
+                drawRect(background.copy(alpha = 1f - fade))
+            }
             // About a second long: nothing underneath takes a tap or Back meanwhile.
             .pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
@@ -2100,17 +2200,21 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
             val travel = (minOf(size.width, size.height) * 0.46f / unit - LauncherIconGeometry.OUTER_GROOVE_RADIUS)
                 .coerceAtLeast(8f)
             for (i in 0..1) {
-                val ring = launchRing(i, rings.value, travel)
+                val ring = returningLaunchRing(i, rings.value, exit.value, travel)
+                val logoScale = introLogoScale(exit.value)
+                val logoAlpha = 1f - ((exit.value - 0.62f) / 0.38f).coerceIn(0f, 1f)
                 if (ring.alpha > 0f) drawCircle(
-                    color = glyph.copy(alpha = ring.alpha),
-                    radius = ring.radius * unit,
+                    color = glyph.copy(alpha = ring.alpha * logoAlpha),
+                    radius = ring.radius * unit * logoScale,
                     center = iconCenter,
-                    style = Stroke(width = ring.stroke * unit)
+                    style = Stroke(width = ring.stroke * unit * logoScale)
                 )
             }
             // The same vector the launcher and splash draw, over the same 108-unit box.
-            translate(iconCenter.x - iconSide / 2f, iconCenter.y - iconSide / 2f) {
-                with(lunarO) { draw(androidx.compose.ui.geometry.Size(iconSide, iconSide)) }
+            val side = iconSide * introLogoScale(exit.value)
+            val logoAlpha = 1f - ((exit.value - 0.62f) / 0.38f).coerceIn(0f, 1f)
+            translate(iconCenter.x - side / 2f, iconCenter.y - side / 2f) {
+                with(lunarO) { draw(androidx.compose.ui.geometry.Size(side, side), alpha = logoAlpha) }
             }
         }
         Text(
@@ -2125,19 +2229,11 @@ fun OndaluneAnimatedLaunchIntroOverlay(onFinished: () -> Unit) {
                         (iconCenter.y + LauncherIconGeometry.DISC_RADIUS * unit + 36.dp.toPx()).toInt()
                     )
                 }
-                .graphicsLayer { alpha = word.value }
+                .graphicsLayer {
+                    alpha = word.value * (1f - (exit.value / 0.55f).coerceIn(0f, 1f))
+                    scaleX = introLogoScale(exit.value); scaleY = scaleX
+                }
         )
-    }
-}
-
-private fun destinationIcon(dest: PrimaryDestination, selected: Boolean): ImageVector {
-    return when (dest) {
-        PrimaryDestination.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-        PrimaryDestination.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-        PrimaryDestination.PLAYLISTS -> if (selected) Icons.AutoMirrored.Filled.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic
-        PrimaryDestination.FAVOURITES -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
-        PrimaryDestination.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
-        PrimaryDestination.ARTISTS -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
     }
 }
 

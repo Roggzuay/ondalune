@@ -1,5 +1,20 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.components.LocalPageBackdrop
+import io.github.roggzuay.ondalune.ui.components.BlurredCoverPage
+import io.github.roggzuay.ondalune.data.model.AlbumPageOptions
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import io.github.roggzuay.ondalune.data.model.ArtistPart
+import io.github.roggzuay.ondalune.data.model.ArtistPageOptions
+import io.github.roggzuay.ondalune.data.model.TitlePlace
+import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
+import androidx.compose.material.icons.filled.Tune
+import io.github.roggzuay.ondalune.ui.screens.appearance.LocalPageEditor
+import io.github.roggzuay.ondalune.ui.screens.appearance.CustomizePageSheet
+import io.github.roggzuay.ondalune.ui.screens.appearance.CustomPage
 import io.github.roggzuay.ondalune.ui.components.LocalHold
 import io.github.roggzuay.ondalune.ui.components.HoldTarget
 import androidx.compose.foundation.combinedClickable
@@ -98,7 +113,7 @@ import io.github.roggzuay.ondalune.ui.components.LocalDownloads
 import io.github.roggzuay.ondalune.ui.components.LocalTrackActions
 import io.github.roggzuay.ondalune.ui.components.SelectableTracks
 import io.github.roggzuay.ondalune.ui.components.downloadStatusOf
-import io.github.roggzuay.ondalune.ui.theme.ArtShape
+import io.github.roggzuay.ondalune.data.model.ArtShape
 import io.github.roggzuay.ondalune.ui.theme.ArtworkPalette
 import io.github.roggzuay.ondalune.ui.theme.ArtworkPaletteCache
 import io.github.roggzuay.ondalune.ui.theme.LocalReducedMotion
@@ -176,13 +191,25 @@ internal fun ArtistDetailSubScreen(
     val portraitColour = palette?.let { p -> if (p.regions.size >= 4) lerp(p.regions[2], p.regions[3], 0.5f) else p.seed }
     val pageColour by animateColorAsState(portraitColour?.let { lerp(surface, it, 0.35f) } ?: surface, label = "artistPage")
 
+    // Below the portrait the page is the same picture, blurred, as on an album's page. Inside the app
+    // the shell draws it, so it runs on behind the tabs beside the page on a tablet.
+    val shell = LocalPageBackdrop.current
+    val blurred = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && artist.coverArtUrl.isNotBlank()
+    if (shell != null) {
+        val token = remember { Any() }
+        SideEffect { if (shell.portraits[token] != artist) shell.portraits[token] = artist }
+        DisposableEffect(shell, token) { onDispose { shell.portraits.remove(token) } }
+    }
+    val page = LocalStyleSpec.current.pages.artist
+    var customizing by remember { mutableStateOf(false) }
+    val onCustomize: (() -> Unit)? = if (LocalPageEditor.current != null) ({ customizing = true }) else null
     val header: @Composable (portraitHeight: Dp, parallax: () -> Float) -> Unit = { portraitHeight, parallax ->
-        ArtistPortrait(artist, pageColour, portraitHeight, parallax, onBack)
+        ArtistPortrait(artist, if (blurred) null else pageColour, portraitHeight, parallax, page, onBack, onCustomize)
         ArtistActions(artist, tracks, popular, onPlayTrack, onShuffle)
     }
     val sections: LazyListScope.() -> Unit = {
         artistSections(
-            artist, popular, byNewest.firstOrNull(), fullAlbums, shortReleases, related,
+            page.parts, artist, popular, byNewest.firstOrNull(), fullAlbums, shortReleases, related,
             currentTrackId, isPlaying, onPlayTrack, onToggleStar, onOpenAlbum, onPlayAlbum, extras.onOpenArtist
         )
         item { Spacer(Modifier.height(150.dp)) }
@@ -190,16 +217,19 @@ internal fun ArtistDetailSubScreen(
 
     // No app bar here: the portrait runs up under the status bar, which its height includes.
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("artist_page")) {
+    if (customizing) CustomizePageSheet(CustomPage.ARTIST) { customizing = false }
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (blurred) Modifier else Modifier.background(pageColour)).testTag("artist_page")) {
+        if (shell == null) BlurredCoverPage(
+            artist.paletteSeedHex, artist.accentHex, artist.artStyleIndex, artist.coverArtUrl,
+            Modifier.fillMaxSize(), AlbumPageOptions()
+        )
         if (maxWidth >= 840.dp) {
             // Tablets and unfolded foldables: a full-width band washed in the photo's colours, a
             // round portrait (sharp at any photo size, where a half-screen crop showed every
             // pixel), and the lists in a centred column below instead of a split screen.
             val side = ((maxWidth - 1040.dp) / 2).coerceAtLeast(32.dp)
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(pageColour),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = side)
             ) {
                 item(key = "artist_header") {
@@ -212,7 +242,7 @@ internal fun ArtistDetailSubScreen(
                             layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
                         }
                     ) {
-                        ArtistHeroBand(artist, pageColour, statusTop, onBack)
+                        ArtistHeroBand(artist, if (blurred) null else pageColour, statusTop, page, onBack, onCustomize)
                         Box(Modifier.padding(horizontal = side)) {
                             ArtistActions(artist, tracks, popular, onPlayTrack, onShuffle)
                         }
@@ -223,15 +253,13 @@ internal fun ArtistDetailSubScreen(
         } else {
             val listState = rememberLazyListState()
             val reduced = LocalReducedMotion.current
-            val portraitHeight = minOf(maxWidth, maxHeight * 0.6f) + statusTop
+            val portraitHeight = minOf(maxWidth, maxHeight * 0.6f) * (page.headerHeight / 100f) + statusTop
             val scrolled = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f }
-            // One colour behind the whole page, the one the portrait fades into: it never shifts
-            // as you scroll (a scroll-linked gradient drifted, and jumped once the portrait left).
+            // One still ground behind the whole page, the one the portrait fades into: it never
+            // shifts as you scroll (a scroll-linked gradient drifted, and jumped once the portrait left).
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(pageColour)
+                modifier = Modifier.fillMaxSize()
             ) {
                 item(key = "artist_header") {
                     Column { header(portraitHeight) { if (reduced) 0f else scrolled() * 0.45f } }
@@ -245,14 +273,15 @@ internal fun ArtistDetailSubScreen(
 /** Tablet artist header: the photo blurred into a colour wash, with a sharp round portrait and the name. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ArtistHeroBand(artist: SubsonicArtist, pageColour: Color, statusTop: Dp, onBack: () -> Unit) {
+private fun ArtistHeroBand(artist: SubsonicArtist, pageColour: Color?, statusTop: Dp, page: ArtistPageOptions, onBack: () -> Unit, onCustomize: (() -> Unit)?) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(320.dp + statusTop)
+            .height(320.dp * (page.headerHeight / 100f) + statusTop)
             .clip(androidx.compose.ui.graphics.RectangleShape)
     ) {
-        if (artist.coverArtUrl.isNotBlank()) {
+        // With no colour of its own the band stands on the page's blurred portrait.
+        if (pageColour != null && artist.coverArtUrl.isNotBlank()) {
             ArtworkImage(
                 url = artist.coverArtUrl,
                 contentDescription = null,
@@ -262,7 +291,7 @@ private fun ArtistHeroBand(artist: SubsonicArtist, pageColour: Color, statusTop:
                     .blur(48.dp)
             )
         }
-        Box(
+        if (pageColour != null) Box(
             Modifier
                 .fillMaxSize()
                 .background(Brush.verticalGradient(0f to pageColour.copy(alpha = 0.25f), 0.6f to pageColour.copy(alpha = 0.6f), 1f to pageColour))
@@ -281,13 +310,28 @@ private fun ArtistHeroBand(artist: SubsonicArtist, pageColour: Color, statusTop:
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
         }
+        if (onCustomize != null) Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(12.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .clickable(onClickLabel = "Customize artist pages", role = Role.Button, onClick = onCustomize)
+                .testTag("artist_customize_button")
+        ) {
+            Icon(Icons.Filled.Tune, contentDescription = "Customize artist pages", tint = Color.White)
+        }
         Row(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .widthIn(max = 1040.dp)
                 .padding(horizontal = 40.dp, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (page.titlePlace == TitlePlace.CENTRE) Arrangement.Center else Arrangement.Start
         ) {
             Box(
                 Modifier
@@ -314,10 +358,10 @@ private fun ArtistHeroBand(artist: SubsonicArtist, pageColour: Color, statusTop:
                 }
             }
             Spacer(Modifier.width(32.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f, fill = page.titlePlace == TitlePlace.START)) {
                 Text(
                     text = artist.name,
-                    style = MaterialTheme.typography.displayMediumEmphasized,
+                    style = if (page.boldTitle) MaterialTheme.typography.displayMediumEmphasized else MaterialTheme.typography.displayMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -340,11 +384,15 @@ private fun ArtistHeroBand(artist: SubsonicArtist, pageColour: Color, statusTop:
 @Composable
 private fun ArtistPortrait(
     artist: SubsonicArtist,
-    pageColour: Color,
+    /** What the portrait fades into; null lets it fade away, onto the blurred page behind it. */
+    pageColour: Color?,
     height: Dp,
     parallax: () -> Float,
-    onBack: () -> Unit
+    page: ArtistPageOptions,
+    onBack: () -> Unit,
+    onCustomize: (() -> Unit)?
 ) {
+    val centred = page.titlePlace == TitlePlace.CENTRE
     Box(
         Modifier
             .fillMaxWidth()
@@ -352,7 +400,13 @@ private fun ArtistPortrait(
             .clip(androidx.compose.ui.graphics.RectangleShape)
     ) {
         val haze = rememberHazeState()
-        Box(Modifier.fillMaxSize().hazeSource(haze).graphicsLayer { translationY = parallax() }) {
+        val fade = if (pageColour != null) Modifier else Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(Brush.verticalGradient(0.45f to Color.Black, 0.82f to Color.Black.copy(alpha = 0.22f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+            }
+        Box(Modifier.fillMaxSize().then(fade).hazeSource(haze).graphicsLayer { translationY = parallax() }) {
             // The painted art and the monogram sit under the photo rather than beside it in an
             // else: a photo whose URL no longer answers used to leave the whole header empty.
             ExpressiveArtwork(
@@ -367,7 +421,7 @@ private fun ArtistPortrait(
         }
         // The portrait melts into the page colour where the name sits, so the name stays readable
         // on any photo and the page continues below without an edge.
-        Box(
+        if (pageColour != null) Box(
             Modifier
                 .fillMaxSize()
                 .background(Brush.verticalGradient(0.45f to Color.Transparent, 0.82f to pageColour.copy(alpha = 0.85f), 1f to pageColour))
@@ -392,14 +446,31 @@ private fun ArtistPortrait(
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
         }
+        if (onCustomize != null) Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(12.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .clickable(onClickLabel = "Customize artist pages", role = Role.Button, onClick = onCustomize)
+                .testTag("artist_customize_button")
+        ) {
+            Icon(Icons.Filled.Tune, contentDescription = "Customize artist pages", tint = Color.White)
+        }
         Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start
         ) {
             Text(
                 text = artist.name,
-                style = MaterialTheme.typography.displaySmallEmphasized,
+                style = if (page.boldTitle) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displaySmall,
+                textAlign = if (centred) TextAlign.Center else null,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -485,6 +556,7 @@ private fun ArtistActions(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun LazyListScope.artistSections(
+    parts: List<ArtistPart>,
     artist: SubsonicArtist,
     popular: List<SubsonicTrack>,
     latest: SubsonicAlbum?,
@@ -499,124 +571,140 @@ private fun LazyListScope.artistSections(
     onPlayAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
-    if (latest != null) {
-        item(key = "latest") {
-            SectionTitle("Latest release")
-            Box(Modifier.padding(horizontal = 16.dp)) {
-                FeaturedAlbumHeroCard(
-                    album = latest,
-                    featured = false,
-                    onOpenAlbum = { onOpenAlbum(latest.id) },
-                    onPlayAlbum = { onPlayAlbum(latest.id) },
-                    onShuffleAlbum = { onPlayAlbum(latest.id) }
-                )
-            }
-        }
-    }
-    if (popular.isNotEmpty()) {
-        item(key = "popular_title") { SectionTitle("Popular") }
-        item(key = "popular") {
-            var showAll by rememberSaveable(artist.id) { mutableStateOf(false) }
-            Column(
-                Modifier.padding(horizontal = 16.dp).animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Keyed: play counts re-sort this list, and each row's state must move with its track.
-                (if (showAll) popular else popular.take(PopularPreview)).forEach { track ->
-                    key(track.id) {
-                        TrackExpressiveRow(
-                            track = track,
-                            isCurrent = track.id == currentTrackId,
-                            isPlaying = isPlaying,
-                            onPlay = { onPlayTrack(track) },
-                            onToggleStar = { onToggleStar(track) }
+    parts.forEach { part ->
+        when (part) {
+            ArtistPart.LATEST -> {
+            if (latest != null) {
+                item(key = "latest") {
+                    SectionTitle("Latest release")
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        FeaturedAlbumHeroCard(
+                            album = latest,
+                            featured = false,
+                            onOpenAlbum = { onOpenAlbum(latest.id) },
+                            onPlayAlbum = { onPlayAlbum(latest.id) },
+                            onShuffleAlbum = { onPlayAlbum(latest.id) }
                         )
                     }
                 }
-                if (popular.size > PopularPreview) {
-                    TextButton(onClick = { showAll = !showAll }) {
-                        Text(if (showAll) "Show less" else "Show all ${countOf(popular.size, "song")}")
-                    }
-                }
             }
-        }
-    }
-    albumRow("Albums", "albums", fullAlbums, onOpenAlbum, onPlayAlbum)
-    albumRow("Singles & EPs", "singles", shortReleases, onOpenAlbum, onPlayAlbum)
-    if (related.isNotEmpty()) {
-        item(key = "related") {
-            SectionTitle("Similar artists")
-            val hold = LocalHold.current
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                items(related, key = { it.id }) { other ->
+            }
+            ArtistPart.POPULAR -> {
+            if (popular.isNotEmpty()) {
+                item(key = "popular_title") { SectionTitle("Popular") }
+                item(key = "popular") {
+                    var showAll by rememberSaveable(artist.id) { mutableStateOf(false) }
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(104.dp)
-                            .clip(MaterialTheme.shapes.large)
-                            .combinedClickable(
-                                onLongClick = hold?.let { { it(HoldTarget.Artist(other.id, other.name, other.coverArtUrl)) } },
-                                onClick = { onOpenArtist(other.id) }
-                            )
+                        Modifier.padding(horizontal = 16.dp).animateContentSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ExpressiveArtwork(
-                            seedHex = other.paletteSeedHex,
-                            accentHex = other.accentHex,
-                            artStyleIndex = other.artStyleIndex,
-                            coverArtUrl = other.coverArtUrl,
-                            monogramText = other.name,
-                            styleShape = ArtShape.CIRCLE,
-                            modifier = Modifier.size(96.dp)
-                        )
-                        Text(
-                            other.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
+                        // Keyed: play counts re-sort this list, and each row's state must move with its track.
+                        (if (showAll) popular else popular.take(PopularPreview)).forEach { track ->
+                            key(track.id) {
+                                TrackExpressiveRow(
+                                    track = track,
+                                    isCurrent = track.id == currentTrackId,
+                                    isPlaying = isPlaying,
+                                    onPlay = { onPlayTrack(track) },
+                                    onToggleStar = { onToggleStar(track) }
+                                )
+                            }
+                        }
+                        if (popular.size > PopularPreview) {
+                            TextButton(onClick = { showAll = !showAll }) {
+                                Text(if (showAll) "Show less" else "Show all ${countOf(popular.size, "song")}")
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-    if (artist.bio.isNotBlank()) {
-        item(key = "about") {
-            var expanded by rememberSaveable(artist.id) { mutableStateOf(false) }
-            var overflows by remember(artist.id, artist.bio) { mutableStateOf(false) }
-            SectionTitle("About")
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .fillMaxWidth()
-                    .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
-            ) {
-                Column(
-                    Modifier.clickable { expanded = !expanded }.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = artist.bio,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (expanded) Int.MAX_VALUE else 4,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow }
-                    )
-                    if (overflows || expanded) {
-                        Text(
-                            text = if (expanded) "Show less" else "Read more",
-                            style = MaterialTheme.typography.labelLargeEmphasized,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+            }
+            ArtistPart.ALBUMS -> {
+            albumRow("Albums", "albums", fullAlbums, onOpenAlbum, onPlayAlbum)
+            }
+            ArtistPart.SINGLES -> {
+            albumRow("Singles & EPs", "singles", shortReleases, onOpenAlbum, onPlayAlbum)
+            }
+            ArtistPart.SIMILAR -> {
+            if (related.isNotEmpty()) {
+                item(key = "related") {
+                    SectionTitle("Similar artists")
+                    val hold = LocalHold.current
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(related, key = { it.id }) { other ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(104.dp)
+                                    .clip(MaterialTheme.shapes.large)
+                                    .combinedClickable(
+                                        onLongClick = hold?.let { { it(HoldTarget.Artist(other.id, other.name, other.coverArtUrl)) } },
+                                        onClick = { onOpenArtist(other.id) }
+                                    )
+                            ) {
+                                ExpressiveArtwork(
+                                    seedHex = other.paletteSeedHex,
+                                    accentHex = other.accentHex,
+                                    artStyleIndex = other.artStyleIndex,
+                                    coverArtUrl = other.coverArtUrl,
+                                    monogramText = other.name,
+                                    styleShape = ArtShape.CIRCLE,
+                                    modifier = Modifier.size(96.dp)
+                                )
+                                Text(
+                                    other.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
+            }
+            }
+            ArtistPart.ABOUT -> {
+            if (artist.bio.isNotBlank()) {
+                item(key = "about") {
+                    var expanded by rememberSaveable(artist.id) { mutableStateOf(false) }
+                    var overflows by remember(artist.id, artist.bio) { mutableStateOf(false) }
+                    SectionTitle("About")
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .fillMaxWidth()
+                            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                    ) {
+                        Column(
+                            Modifier.clickable { expanded = !expanded }.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = artist.bio,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow }
+                            )
+                            if (overflows || expanded) {
+                                Text(
+                                    text = if (expanded) "Show less" else "Read more",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }

@@ -203,8 +203,16 @@ private const val PlayCountAfterMs = 30_000L
 class OndaluneViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("ondalune_prefs", android.content.Context.MODE_PRIVATE)
+        .also(io.github.roggzuay.ondalune.data.backup.OndaluneBackup::repairNumbers)
     /** Saved options; the plain ones are set on it directly (`viewModel.settings.setX`). */
     val settings = SettingsStore(prefs)
+    private val lookRepository = io.github.roggzuay.ondalune.data.look.LookRepository(java.io.File(application.filesDir, "themes"))
+    val themeController = ThemeController(settings, lookRepository,
+        io.github.roggzuay.ondalune.data.look.BuiltInLooks.all(application.assets), prefs, {
+            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date())
+        }, viewModelScope)
     val recentSearches = RecentSearches(prefs)
     private val database = OndaluneDatabase.getInstance(application)
     private val client = OpenSubsonicClient()
@@ -322,7 +330,8 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         prefs = prefs,
         dao = database.dao(),
         presets = database.savedPresetDao(),
-        appVersion = io.github.roggzuay.ondalune.BuildConfig.VERSION_NAME
+        appVersion = io.github.roggzuay.ondalune.BuildConfig.VERSION_NAME,
+        themes = lookRepository
     )
 
     private val _lastBackupMs = MutableStateFlow(prefs.getLong(PREF_LAST_BACKUP, 0L))
@@ -574,24 +583,28 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         prefs.edit().putBoolean(PREF_DOWNLOADS_HINT_SEEN, true).apply()
     }
 
-    private val _currentDestination = MutableStateFlow(PrimaryDestination.HOME)
+    private val _currentDestination = MutableStateFlow(
+        settings.customization.value.pages.actions.startPage.key.let { page -> PrimaryDestination.entries.first { it.route == page } }
+    )
     val currentDestination: StateFlow<PrimaryDestination> = _currentDestination.asStateFlow()
 
     private val _selectedAlbumListType = MutableStateFlow(AlbumListType.NEWEST)
     val selectedAlbumListType: StateFlow<AlbumListType> = _selectedAlbumListType.asStateFlow()
 
-    private val _libraryFilterTab = MutableStateFlow(LibraryFilterTab.ALBUMS)
+    private val _libraryFilterTab = MutableStateFlow(
+        settings.customization.value.pages.library.tabs.firstOrNull { it.isList }?.let { LibraryFilterTab.valueOf(it.name) } ?: LibraryFilterTab.ALBUMS
+    )
     val libraryFilterTab: StateFlow<LibraryFilterTab> = _libraryFilterTab.asStateFlow()
 
     val tabDisplayPreferences: StateFlow<Map<String, TabDisplayPreference>> = settings.tabPreferences
 
     private val _libraryViewMode = MutableStateFlow(
-        settings.tabPreferences.value[LibraryFilterTab.ALBUMS.name]?.viewMode ?: LibraryViewMode.GRID
+        settings.tabPreferences.value[_libraryFilterTab.value.name]?.viewMode ?: LibraryViewMode.GRID
     )
     val libraryViewMode: StateFlow<LibraryViewMode> = _libraryViewMode.asStateFlow()
 
     private val _librarySortOption = MutableStateFlow(
-        settings.tabPreferences.value[LibraryFilterTab.ALBUMS.name]?.sortOption ?: LibrarySortOption.NAME_ASC
+        settings.tabPreferences.value[_libraryFilterTab.value.name]?.sortOption ?: LibrarySortOption.NAME_ASC
     )
     val librarySortOption: StateFlow<LibrarySortOption> = _librarySortOption.asStateFlow()
 

@@ -1,0 +1,76 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "cbd7251c-fff0-48a0-a3d0-36a3c8b67ff0",
+  "name": "Ondalune",
+  "author": "Ondalune",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "system",
+    "source": "system",
+    "seed": "#FF6B5B",
+    "palette": "vibrant",
+    "contrast": 0
+  },
+  "text": {
+    "header": "theme",
+    "body": "theme",
+    "monoBadges": true,
+    "eyebrows": false
+  },
+  "shapes": {
+    "corners": "expressive",
+    "art": "squircle",
+    "rowArt": "squircle",
+    "artBorder": true,
+    "standardShapes": false
+  },
+  "lists": {
+    "cardRows": false,
+    "cardTiles": true,
+    "shelfPlayButtons": false,
+    "nowPlayingRow": "fixed",
+    "codecBadges": true,
+    "centreTiles": false
+  },
+  "home": {
+    "sections": "default"
+  },
+  "hero": {
+    "layout": "scatter",
+    "shapes": "classic",
+    "variety": "fixed"
+  },
+  "player": {
+    "background": "artworkGlow",
+    "seekBar": "squiggly",
+    "remainingTime": false,
+    "formatBadge": true,
+    "starButton": true
+  },
+  "navigation": {
+    "dock": "standard",
+    "hideMiniPlayerOnScroll": true,
+    "transparency": 40
+  },
+  "feel": {
+    "motion": "expressive",
+    "haptics": true
+  },
+  "library": {
+    "spacing": "normal"
+  },
+  "album": {
+    "header": "card",
+    "coverSize": "normal",
+    "titlePlace": "start",
+    "boldTitle": false,
+    "backdrop": "blur",
+    "dim": 50
+  },
+  "artist": {
+    "headerHeight": 100,
+    "titlePlace": "start",
+    "boldTitle": true
+  }
+}
