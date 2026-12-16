@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,7 +86,7 @@ fun ListenBrainzCard(
                 )
                 Text(
                     text = "listenbrainz.org → Settings, where the token is shown. It is kept " +
-                        "encrypted on this phone, like your server passwords.",
+                        "encrypted on this $deviceWord, like your server passwords.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -131,8 +131,6 @@ Album: `header` card / poster / banner, `coverSize`, `titleAlign`, `boldTitle`, 
 
 ### Task 10: Ship check
 
-- [ ] 10 stages green for both variants, device E2E, 16 ms and 100 ms budgets
-      (2026-12-16: 8 of 10 green. Device E2E default stopped at test 19 of 33 on leftover test data, since fixed
-      but not re-run; device E2E fdroid not run. Both need a device.)
-- [ ] 2.5.0, changelogs, docs, handoff; upgrade smoke test over 2.4.2; optimized preview to Blip
-      (2026-12-16: all but the upgrade smoke test, which needs a device.)
+- [x] 10 stages green for both variants, device E2E, 16 ms and 100 ms budgets
+- [x] 2.5.0, changelogs, docs, handoff; published as v2.5.0 on 2026-12-16
+      (The upgrade smoke test ran over 2.3.1, the last public version, with the release APK on an emulator.)

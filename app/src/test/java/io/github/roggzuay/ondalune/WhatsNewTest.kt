@@ -1,10 +1,12 @@
 package io.github.roggzuay.ondalune
 
+import io.github.roggzuay.ondalune.ui.components.releaseNumber
 import io.github.roggzuay.ondalune.ui.components.IntroArt
 import io.github.roggzuay.ondalune.ui.components.majorMinor
 import io.github.roggzuay.ondalune.ui.components.releaseIntroPages
 import io.github.roggzuay.ondalune.ui.components.newsOf
 import io.github.roggzuay.ondalune.data.model.AlbumHeader
+import io.github.roggzuay.ondalune.data.model.TabletDesk
 import io.github.roggzuay.ondalune.data.model.DockStyle
 import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
 import io.github.roggzuay.ondalune.ui.components.whatsNewToShow
@@ -98,6 +100,32 @@ class WhatsNewTest {
         assertNull(whatsNewToShow("2.5.0", lastSeen = null, isUpdate = false))
         assertEquals(pages.map { it.title }, newsOf("2.5")?.items)
         assertNull(newsOf("2.4"))
+    }
+
+    /** 2.5.1 is for tablets: on one, its page comes once; a phone that has 2.5 hears nothing. */
+    @Test
+    fun theNewsOf251IsForTabletsAndForWhoeverMissed25() {
+        fun arts(lastSeen: String?, tablet: Boolean) = whatsNewToShow("2.5.1", lastSeen, isUpdate = true, tablet = tablet)?.pages?.map { it.art }
+        val look = releaseIntroPages("2.5")!!.map { it.art }
+        assertNull(arts("2.5", tablet = false))
+        assertEquals(look, arts("2.3", tablet = false))
+        assertEquals(look, arts(null, tablet = false))
+        assertEquals(listOf(IntroArt.TABLET), arts("2.5", tablet = true))
+        assertEquals(listOf(IntroArt.TABLET) + look, arts("2.3", tablet = true))
+        assertNull(whatsNewToShow("2.5.1", lastSeen = null, isUpdate = false, tablet = true))
+        // Once, also after a later patch, and whichever build of it this is.
+        assertEquals("2.5.1", releaseNumber("2.5.1-preview"))
+        assertNull(arts("2.5.1", tablet = true))
+        assertEquals("its heading names what it is about", "2.5.1", whatsNewToShow("2.5.1", "2.5", isUpdate = true, tablet = true)?.version)
+        assertEquals("2.5", whatsNewToShow("2.5.1", "2.3", isUpdate = true, tablet = true)?.version)
+        assertNull(whatsNewToShow("2.5.2", lastSeen = "2.5.1", isUpdate = true, tablet = true))
+        assertNull(whatsNewToShow("2.2.3", lastSeen = "2.2", isUpdate = true, tablet = true))
+        // Asked for in Settings, all of it is there.
+        assertEquals(look, newsOf("2.5")?.pages?.map { it.art })
+        assertEquals(listOf(IntroArt.TABLET) + look, newsOf("2.5", tablet = true)?.pages?.map { it.art })
+        val page = releaseIntroPages("2.5", tablet = true, since = "2.5")!!.single()
+        assertTrue(page.steps.size in 2..3 && page.steps.all { it.endsWith(".") && it.length < 90 } && page.body.length < 200)
+        for (desk in listOf(TabletDesk.STUDIO, TabletDesk.GALLERY, TabletDesk.LISTENING)) assertTrue(desk.label, page.steps[1].contains(desk.label))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.viewmodel
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.data.model.countOf
 import io.github.roggzuay.ondalune.data.model.overrideFor
 import io.github.roggzuay.ondalune.data.model.withOverride
@@ -1351,7 +1352,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
                     )
                 } else if (!state.connected && wasConnected) {
                     routedEngine.onCastDisconnected { track, server, at ->
-                        _statusBanner.value = "Back on this phone"
+                        _statusBanner.value = "Back on this $deviceWord"
                         audioEngine.playTrack(track, server, sound.equalizerPreset.value, startMs = at)
                     }
                 }
@@ -1397,7 +1398,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             // 1.5.0 added every audio file on the phone; now only picked folders count.
             if (repository.removeWholePhoneScanSongs() > 0) {
-                _statusBanner.value = "Music on this phone now comes from folders you pick: add them in Settings → Music sources"
+                _statusBanner.value = "Music on this $deviceWord now comes from folders you pick: add them in Settings → Music sources"
             }
             // Songs added, changed or removed while the app was closed.
             if (settings.customization.value.rescanFoldersOnLaunch) {
@@ -2416,7 +2417,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _statusBanner.value = when {
                 !repository.addTracksToPlaylist(playlist, list.map { it.id }) ->
-                    if (list.any { it.isOnDevice }) "Songs on this phone can't go in a server playlist"
+                    if (list.any { it.isOnDevice }) "Songs on this $deviceWord can't go in a server playlist"
                     else "${activeServer().name} didn't let Ondalune change \"${playlist.name}\""
                 list.size == 1 -> "Added \"${list.first().title}\" to ${playlist.name}"
                 else -> "Added ${countOf(list.size, "track")} to ${playlist.name}"
@@ -2457,7 +2458,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _isRefreshingPlaylists.value = true
             if (!repository.syncServerPlaylists(server)) {
-                _statusBanner.value = "Couldn't reach ${server.name}; showing the playlists saved on this phone"
+                _statusBanner.value = "Couldn't reach ${server.name}; showing the playlists saved on this $deviceWord"
             }
             _isRefreshingPlaylists.value = false
         }

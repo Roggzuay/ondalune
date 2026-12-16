@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.audio
 
+import io.github.roggzuay.ondalune.data.model.deviceWord
 import io.github.roggzuay.ondalune.data.source.MusicSources
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -522,7 +523,7 @@ class OndaluneAudioEngine(
             savedAhead != null -> savedAhead.also { it.setLastModified(System.currentTimeMillis()) }.absolutePath
             server.isDemoServer -> withContext(Dispatchers.Default) { ensureDryMasterTrackWav(track).absolutePath }
             else -> MusicSources.forServer(context, subsonicClient, server).playablePath(server, track)
-                ?: throw java.io.FileNotFoundException("\"${track.title}\" is no longer on this phone")
+                ?: throw java.io.FileNotFoundException("\"${track.title}\" is no longer on this $deviceWord")
         }
         return path to (offlineFile != null)
     }
@@ -718,7 +719,7 @@ class OndaluneAudioEngine(
         }
     }
 
-    private fun cantDecode(mime: String) = "This phone can't decode ${codecName(mime)}"
+    private fun cantDecode(mime: String) = "This $deviceWord can't decode ${codecName(mime)}"
 
     /** [track] can't play here: say so ([message]) and leave it to the app to move on. */
     private fun reportUnplayable(track: SubsonicTrack, message: String) {

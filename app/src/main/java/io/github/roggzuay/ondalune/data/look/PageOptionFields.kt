@@ -66,6 +66,24 @@ object PageOptionFields {
         OptionField("startPage", ChoiceType(StartPage.entries), { it.startPage }, { o, v -> o.copy(startPage = v) })
     ))
 
+    /** A tablet's arrangement: saved like the rest, and like the actions with no part in a theme. */
+    val Tablet = OptionGroup("tablet", TabletOptions(), listOf(
+        OptionField("navPlace", ChoiceType(TabletNavPlace.entries), { it.navPlace }, { o, v -> o.copy(navPlace = v) }),
+        OptionField("sidebarStyle", ChoiceType(SidebarStyle.entries), { it.sidebarStyle }, { o, v -> o.copy(sidebarStyle = v) }),
+        OptionField("sidebarWidth", WholeType(TabletOptions.SidebarWidths), { it.sidebarWidth }, { o, v -> o.copy(sidebarWidth = v) }),
+        OptionField("sidebarOpen", FlagType, { it.sidebarOpen }, { o, v -> o.copy(sidebarOpen = v) }),
+        OptionField("sidebarList", ChoiceType(SidebarList.entries), { it.sidebarList }, { o, v -> o.copy(sidebarList = v) }),
+        OptionField("panel", ChoiceType(SidePanel.entries), { it.panel }, { o, v -> o.copy(panel = v) }),
+        OptionField("panelWidth", WholeType(TabletOptions.PanelWidths), { it.panelWidth }, { o, v -> o.copy(panelWidth = v) }),
+        OptionField("columnsPortrait", WholeType(TabletOptions.AutomaticTiles..10), { it.columnsPortrait }, { o, v -> o.copy(columnsPortrait = v) }),
+        OptionField("columnsLandscape", WholeType(TabletOptions.AutomaticTiles..14), { it.columnsLandscape }, { o, v -> o.copy(columnsLandscape = v) }),
+        OptionField("albumSplit", FlagType, { it.albumSplit }, { o, v -> o.copy(albumSplit = v) }),
+        OptionField("splitWidth", WholeType(TabletOptions.SplitWidths), { it.splitWidth }, { o, v -> o.copy(splitWidth = v) }),
+        OptionField("playerBeside", ChoiceType(PlayerBeside.entries), { it.playerBeside }, { o, v -> o.copy(playerBeside = v) }),
+        OptionField("playerCoverRight", FlagType, { it.playerCoverRight }, { o, v -> o.copy(playerCoverRight = v) }),
+        OptionField("playerCover", ChoiceType(ItemSize.entries), { it.playerCover }, { o, v -> o.copy(playerCover = v) })
+    ))
+
     /** The groups a theme may hold. */
     val Themed: List<OptionGroup<*>> = listOf(Nav, Lists, Home, Library, Album, Artist)
 
@@ -74,13 +92,13 @@ object PageOptionFields {
             group.changes(value).takeIf { it.length() > 0 }?.let { put(group.key, it) }
         }
         add(Nav, pages.nav); add(Lists, pages.lists); add(Home, pages.home); add(Library, pages.library)
-        add(Album, pages.album); add(Artist, pages.artist); add(Actions, pages.actions)
+        add(Album, pages.album); add(Artist, pages.artist); add(Actions, pages.actions); add(Tablet, pages.tablet)
     }.toString()
 
     fun decode(saved: String?): PageOptions {
         if (saved.isNullOrBlank()) return PageOptions()
         val root = runCatching { JSONTokener(saved).nextValue() as? JSONObject }.getOrNull() ?: return PageOptions()
         fun <G : Any> read(group: OptionGroup<G>): G = group.read(root.optJSONObject(group.key))
-        return PageOptions(read(Nav), read(Lists), read(Home), read(Library), read(Album), read(Artist), read(Actions))
+        return PageOptions(read(Nav), read(Lists), read(Home), read(Library), read(Album), read(Artist), read(Actions), read(Tablet))
     }
 }
