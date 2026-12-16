@@ -1,0 +1,85 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "11111111-1111-4111-8111-111111111111",
+  "name": "Atomic Teal",
+  "author": "Ondalune",
+  "description": "A warm teal look",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "dark",
+    "source": "custom",
+    "seed": "#2BB3A3",
+    "palette": "expressive",
+    "contrast": 0.5
+  },
+  "text": {
+    "header": "syne",
+    "body": "figtree",
+    "monoBadges": false,
+    "eyebrows": true
+  },
+  "shapes": {
+    "corners": "pill",
+    "art": "gem",
+    "rowArt": "circle",
+    "artBorder": false,
+    "standardShapes": true
+  },
+  "lists": {
+    "cardRows": true,
+    "cardTiles": false,
+    "shelfPlayButtons": true,
+    "nowPlayingRow": "soft",
+    "codecBadges": false
+  },
+  "home": {
+    "sections": [
+      "yourMix",
+      "recentlyAdded",
+      "favouriteTracks"
+    ]
+  },
+  "hero": {
+    "layout": "orbit",
+    "shapes": "petals",
+    "variety": "eachMix"
+  },
+  "player": {
+    "background": "tide",
+    "seekBar": "linear",
+    "remainingTime": true,
+    "formatBadge": false,
+    "starButton": false
+  },
+  "navigation": {
+    "dock": "floating",
+    "hideMiniPlayerOnScroll": false,
+    "buttons": [
+      {
+        "id": "home",
+        "space": 0
+      },
+      {
+        "id": "library",
+        "space": 0.2
+      },
+      {
+        "id": "favourites",
+        "space": 0.4
+      },
+      {
+        "id": "playlists",
+        "space": 0.6
+      },
+      {
+        "id": "artists",
+        "space": 2
+      }
+    ]
+  },
+  "feel": {
+    "motion": "calm",
+    "haptics": false
+  }
+}

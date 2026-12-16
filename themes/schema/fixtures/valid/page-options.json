@@ -1,0 +1,66 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "11111111-1111-4111-8111-111111111111",
+  "name": "Pages",
+  "navigation": {
+    "labels": "selected",
+    "transparency": 75,
+    "railOnRight": true,
+    "searchButton": false
+  },
+  "lists": {
+    "lines": 2,
+    "detail": "bpm",
+    "secondDetail": "none",
+    "coverSize": "large",
+    "heart": false,
+    "offlineBadge": false,
+    "centreTiles": true,
+    "counts": false
+  },
+  "home": {
+    "rows": {
+      "recentlyAdded": {
+        "items": 20,
+        "size": "large"
+      },
+      "topArtists": {
+        "size": "small"
+      }
+    },
+    "quickActions": [
+      "shuffle",
+      "favourites"
+    ]
+  },
+  "library": {
+    "tabs": [
+      "songs",
+      "artists",
+      "albums"
+    ],
+    "columnsPortrait": 4,
+    "columnsLandscape": 8,
+    "spacing": "tight"
+  },
+  "album": {
+    "header": "banner",
+    "coverSize": "small",
+    "titlePlace": "centre",
+    "boldTitle": true,
+    "backdrop": "sharp",
+    "dim": 70,
+    "favouriteButton": true,
+    "numbers": false
+  },
+  "artist": {
+    "headerHeight": 120,
+    "titlePlace": "centre",
+    "boldTitle": false,
+    "parts": [
+      "popular",
+      "about"
+    ]
+  }
+}

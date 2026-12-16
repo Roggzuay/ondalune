@@ -1,0 +1,76 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "f1f0a075-c207-43a9-b220-416df6513964",
+  "name": "Paper",
+  "author": "Ondalune",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "light",
+    "source": "custom",
+    "seed": "#B5A48A",
+    "palette": "monochrome",
+    "contrast": 0
+  },
+  "text": {
+    "header": "fraunces",
+    "body": "figtree",
+    "monoBadges": true,
+    "eyebrows": false
+  },
+  "shapes": {
+    "corners": "expressive",
+    "art": "square",
+    "rowArt": "squircle",
+    "artBorder": true,
+    "standardShapes": false
+  },
+  "lists": {
+    "cardRows": false,
+    "cardTiles": true,
+    "shelfPlayButtons": false,
+    "nowPlayingRow": "fixed",
+    "codecBadges": true,
+    "centreTiles": false
+  },
+  "home": {
+    "sections": "default"
+  },
+  "hero": {
+    "layout": "stack",
+    "shapes": "geometric",
+    "variety": "fixed"
+  },
+  "player": {
+    "background": "artworkGlow",
+    "seekBar": "linear",
+    "remainingTime": false,
+    "formatBadge": true,
+    "starButton": true
+  },
+  "navigation": {
+    "dock": "standard",
+    "hideMiniPlayerOnScroll": true,
+    "transparency": 0
+  },
+  "feel": {
+    "motion": "calm",
+    "haptics": true
+  },
+  "library": {
+    "spacing": "airy"
+  },
+  "album": {
+    "header": "poster",
+    "coverSize": "small",
+    "titlePlace": "start",
+    "boldTitle": false,
+    "backdrop": "plain",
+    "dim": 50
+  },
+  "artist": {
+    "headerHeight": 85,
+    "titlePlace": "start",
+    "boldTitle": false
+  }
+}

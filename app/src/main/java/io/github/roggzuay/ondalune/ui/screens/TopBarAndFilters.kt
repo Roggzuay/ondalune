@@ -142,6 +142,8 @@ fun OndaluneTopBar(
     onOpenFilters: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismissBanner: () -> Unit,
+    /** Off when the person took Search off this bar; it is then always on the navigation bar. */
+    showSearch: Boolean = true,
     /** Shown as a back arrow before the title, for a page inside a destination. */
     onBack: (() -> Unit)? = null
 ) {
@@ -189,7 +191,7 @@ fun OndaluneTopBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(
+                    if (showSearch) IconButton(
                         onClick = { onSearchOpenChange(true) },
                         shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.testTag("top_bar_search_button")

@@ -1,5 +1,16 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.screens.appearance.LocalPageEditor
+import io.github.roggzuay.ondalune.ui.screens.appearance.HomeRowControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.hasOptions
+import io.github.roggzuay.ondalune.data.model.HomeAction
+import io.github.roggzuay.ondalune.data.model.HomeOptions
+import io.github.roggzuay.ondalune.data.model.HomeRow
+import io.github.roggzuay.ondalune.data.model.ItemSize
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Album
 import io.github.roggzuay.ondalune.ui.components.LocalHold
 import io.github.roggzuay.ondalune.ui.components.HoldTarget
 import androidx.compose.foundation.combinedClickable
@@ -106,6 +117,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
+import io.github.roggzuay.ondalune.data.model.HeroLayout
+import io.github.roggzuay.ondalune.data.model.HeroShapeSet
 import io.github.roggzuay.ondalune.data.model.HomeSection
 import io.github.roggzuay.ondalune.data.model.LibraryMix
 import io.github.roggzuay.ondalune.data.model.MixCover
@@ -113,7 +126,13 @@ import io.github.roggzuay.ondalune.data.model.mixCover
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.ui.components.LocalTrackActions
 import io.github.roggzuay.ondalune.ui.components.MorphShape
+import io.github.roggzuay.ondalune.ui.screens.hero.PieceRect
+import io.github.roggzuay.ondalune.ui.screens.hero.arrangement
+import io.github.roggzuay.ondalune.ui.screens.hero.buttonMorph
+import io.github.roggzuay.ondalune.ui.screens.hero.resolve
+import io.github.roggzuay.ondalune.ui.screens.hero.shapeFor
 import io.github.roggzuay.ondalune.ui.theme.LocalReducedMotion
+import io.github.roggzuay.ondalune.ui.theme.PolygonShape
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
 import io.github.roggzuay.ondalune.ui.viewmodel.HomeShelves
 import io.github.roggzuay.ondalune.ui.viewmodel.HomeShelfKind
@@ -123,13 +142,16 @@ import androidx.compose.foundation.border
 import androidx.compose.material.icons.filled.DragIndicator
 
 /** Cover art and the artist line shown on the Your Mix hero: from the songs the mix plays. */
-private class MixArt(val covers: List<MixCover>, val artists: String)
+internal class MixArt(val covers: List<MixCover>, val artists: String)
 
-private fun mixArt(shelves: HomeShelves): MixArt {
+/** Names the mix on Home: it changes when a new one is dealt, and not when the rest of Home does. */
+internal val HomeShelves.mixKey: Int get() = yourMix.map { it.id }.hashCode()
+
+internal fun mixArt(shelves: HomeShelves): MixArt {
     val mix = shelves.yourMix
     // One cover per album (each track has its own cover URL, so de-duplicating URLs would let a
-    // single album fill every shape), in play order: the first five albums you'll hear.
-    val covers = mix.distinctBy { it.albumId }.take(5).map { it.mixCover() }
+    // single album fill every shape), in play order: the first eight albums you'll hear, as many as the fullest layout shows.
+    val covers = mix.distinctBy { it.albumId }.take(8).map { it.mixCover() }
     val artists = mix.groupingBy { it.artist }.eachCount().entries
         .sortedByDescending { it.value }
         .map { it.key }
@@ -178,9 +200,18 @@ fun YourMixHero(
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
     /** Mirrors the launch for the shell, which draws the zoom over its bars as well. */
-    heroLaunch: HeroLaunch = remember { HeroLaunch() }
+    heroLaunch: HeroLaunch = remember { HeroLaunch() },
+    layout: HeroLayout = HeroLayout.SCATTER,
+    shapes: HeroShapeSet = HeroShapeSet.CLASSIC,
+    /** A picture of the hero for choosing its style: a tap replays the entrance and plays nothing. */
+    preview: Boolean = false,
+    /** Holding a cover or the play button. */
+    onLongPress: (() -> Unit)? = null
 ) {
     val art = remember(shelves) { mixArt(shelves) }
+    val mixKey = remember(shelves) { shelves.mixKey }
+    // Its own tags, so a preview never answers for Home's hero behind the sheet.
+    val tagPrefix = if (preview) "preview_" else ""
     val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedbackManager.current
     val scope = rememberCoroutineScope()
@@ -190,10 +221,18 @@ fun YourMixHero(
     DisposableEffect(heroLaunch) { onDispose { heroLaunch.progress = 0f } }
     // Shapes pop in one after another the first time Home appears.
     val entrance = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(Unit) {
+    suspend fun popIn() {
+        if (reduced) return
+        entrance.snapTo(0f)
         entrance.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessVeryLow))
     }
+    // And again for each new mix.
+    LaunchedEffect(mixKey) { popIn() }
     val start: () -> Unit = start@{
+        if (preview) {
+            scope.launch { popIn() }
+            return@start
+        }
         if (launch.isRunning) return@start
         haptics?.performSubtleTick()
         if (reduced) {
@@ -228,10 +267,10 @@ fun YourMixHero(
             delay(600)
             launch.snapTo(0f)
             heroLaunch.progress = 0f
-            entrance.snapTo(0f)
-            entrance.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessVeryLow))
+            popIn()
         }
     }
+    val longPress = onLongPress?.let { open -> { haptics?.performSubtleTick(); open() } }
     val launchValue = { launch.value }
     val entranceValue = { entrance.value }
 
@@ -241,7 +280,7 @@ fun YourMixHero(
             // Above the shelves below it, so the launch zoom swells over them rather than under.
             .zIndex(1f)
             .padding(horizontal = 20.dp)
-            .testTag("home_your_mix")
+            .testTag(if (preview) "preview_your_mix" else "home_your_mix")
     ) {
         // Phones stack the title over the collage. Wide screens (tablets, landscape, unfolded
         // foldables) put the title and play button on the left and the collage, kept at phone
@@ -261,6 +300,7 @@ fun YourMixHero(
         Column(modifier = Modifier
             .onSizeChanged { titleBottom = with(density) { it.height.toDp() } }
             .padding(top = 8.dp)
+            .then(if (preview) Modifier else Modifier.launchArrival(x = (-100).dp, y = (-80).dp))
             // Offscreen: the text is drawn once and the cached picture scales, instead of the
             // glyphs being re-rendered at a new size every frame.
             .flyOut(DpOffset(if (wide) 110.dp else fullWidth * 0.25f, 90.dp), focus, launchValue, CompositingStrategy.Offscreen)
@@ -284,7 +324,7 @@ fun YourMixHero(
             // "Make one" sits beside "New mix" because this hero is the one row always on Home.
             // The Mixes shelf hides itself on a library that yields no ready-made mixes, and the
             // Quick actions row is not in the default layout, so neither can be the only door.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!preview) Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = {
                         haptics?.performSubtleTick()
@@ -317,19 +357,32 @@ fun YourMixHero(
 
         // The collage. Positions are fractions of the width so it composes the same on any phone.
         val cover = { i: Int -> art.covers.getOrNull(i % art.covers.size.coerceAtLeast(1)) }
-        val collage = Modifier.clickable(
+        val collage = Modifier.combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
+            onLongClickLabel = longPress?.let { HeroStyleLabel },
+            onLongClick = longPress,
+            hapticFeedbackEnabled = false,
             onClick = start
         )
-        MixPiece(cover(1), CircleShape, 104.dp, left + w * 0.0f, 250.dp - rise, 1.4f, entranceValue, 1, collage, launchValue, focus)
-        MixPiece(cover(0), RoundedCornerShape(50), w * 0.78f, left + w * 0.14f, 300.dp - rise, 0f, entranceValue, 2, collage, launchValue, focus,
-            height = 168.dp, rotation = -36f)
-        MixPiece(cover(4), remember { io.github.roggzuay.ondalune.ui.theme.PolygonShape(MaterialShapes.Cookie6Sided) }, 70.dp,
-            left + w * 0.66f, 236.dp - rise, 2.2f, entranceValue, 3, collage, launchValue, focus)
-        MixPiece(cover(2), CircleShape, 132.dp, left + w - 136.dp, 404.dp - rise, 3.1f, entranceValue, 4, collage, launchValue, focus)
-        MixPiece(cover(3), remember { io.github.roggzuay.ondalune.ui.theme.PolygonShape(MaterialShapes.Cookie9Sided) }, 96.dp, left + 4.dp, 420.dp - rise,
-            4.4f, entranceValue, 5, collage, launchValue, focus)
+        val rects = remember(layout, w, left, rise) {
+            layout.arrangement().pieces.map { piece -> piece to piece.resolve(w, left).let { it.copy(top = it.top - rise) } }
+        }
+        // A fuller layout takes its turns closer together, so the last piece is in at the same time.
+        val turnStep = minOf(0.12f, 0.6f / rects.maxOf { (piece, _) -> piece.order })
+        rects.forEachIndexed { i, (piece, rect) ->
+            key(layout, i) {
+                MixPiece(
+                    cover(piece.cover), shapes.shapeFor(piece.role, piece.variant, i, mixKey), rect, piece.sway,
+                    entranceValue, piece.order * turnStep, collage, launchValue, focus, tag = "${tagPrefix}hero_piece_$i",
+                    arrival = if (preview) Modifier else Modifier.launchArrival(
+                        x = if (rect.left + rect.width / 2 < fullWidth / 2) (-180).dp else 180.dp,
+                        y = if (rect.top + rect.height / 2 < 320.dp) (-180).dp else 180.dp,
+                        order = piece.order
+                    )
+                )
+            }
+        }
 
         // Swell far enough to cover the whole screen, however wide it is.
         val maxZoom = maxOf(17f, fullWidth.value * 3.2f / 128f)
@@ -339,10 +392,15 @@ fun YourMixHero(
             launch = launchValue,
             maxZoom = maxZoom,
             onCentre = { heroLaunch.centre = it },
+            shapes = shapes,
+            onLongPress = longPress,
+            description = if (preview) "Replay the entrance" else "Play your mix",
+            tag = if (preview) "preview_your_mix_play" else "home_your_mix_play",
             modifier = Modifier
                 .align(if (wide) Alignment.TopStart else Alignment.TopEnd)
                 .padding(top = buttonTop)
-                .resting(0.6f, entranceValue, 0)
+                .then(if (preview) Modifier else Modifier.launchArrival(x = 150.dp, y = (-130).dp, order = 2))
+                .resting(0.6f, entranceValue, 0f)
         )
         }
     }
@@ -378,11 +436,12 @@ private fun Modifier.flyOut(
 private fun Modifier.resting(
     offset: Float,
     entrance: () -> Float,
-    order: Int
+    /** How far into the entrance its turn comes, at most 0.6 so that it finishes. */
+    turn: Float
 ): Modifier = graphicsLayer {
     translationY = sin(offset) * 7.dp.toPx()
     rotationZ = sin(offset) * 3f
-    val local = ((entrance() * 1.6f) - order * 0.12f).coerceIn(0f, 1f)
+    val local = ((entrance() * 1.6f) - turn).coerceIn(0f, 1f)
     scaleX = 0.6f + 0.4f * local
     scaleY = 0.6f + 0.4f * local
     alpha = local
@@ -392,25 +451,26 @@ private fun Modifier.resting(
 private fun MixPiece(
     cover: MixCover?,
     pieceShape: Shape,
-    width: Dp,
-    x: Dp,
-    y: Dp,
+    rect: PieceRect,
     offset: Float,
     entrance: () -> Float,
-    order: Int,
+    turn: Float,
     modifier: Modifier,
     launch: () -> Float,
     focus: DpOffset,
-    height: Dp = width,
-    rotation: Float = 0f
+    tag: String,
+    arrival: Modifier = Modifier
 ) {
+    val (x, y, width, height, rotation) = rect
     Box(
         modifier = Modifier
             .offset(x = x, y = y)
             .size(width, height)
+            .then(arrival)
             .flyOut(DpOffset(x + width / 2, y + height / 2), focus, launch)
-            .resting(offset, entrance, order)
+            .resting(offset, entrance, turn)
             .graphicsLayer { rotationZ += rotation }
+            .testTag(tag)
             .clip(pieceShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(modifier)
@@ -436,7 +496,10 @@ private fun MixPiece(
     }
 }
 
-/** Big round play button that squishes into a cookie while pressed. */
+/** What a long press on the hero does, for screen readers. */
+private const val HeroStyleLabel = "Change the hero style"
+
+/** Big play button that squishes into its shape set's other shape while pressed: a circle into a cookie, at first. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MixPlayButton(
@@ -444,6 +507,10 @@ private fun MixPlayButton(
     launch: () -> Float,
     maxZoom: Float,
     onCentre: (Offset) -> Unit,
+    shapes: HeroShapeSet,
+    onLongPress: (() -> Unit)?,
+    description: String,
+    tag: String,
     modifier: Modifier = Modifier
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -453,11 +520,17 @@ private fun MixPlayButton(
         animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
         label = "mixPress"
     )
-    val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    val (rest, squished) = remember(shapes) { shapes.buttonMorph() }
+    val morph = remember(rest, squished) { Morph(rest, squished) }
+    val restShape = remember(rest) { if (rest == MaterialShapes.Circle) CircleShape else PolygonShape(rest) }
     // A morphed outline is a path clip, costly once the button has swelled to many times its
     // size, so the launch always zooms the plain circle.
     val launching by remember { derivedStateOf { launch() > 0f } }
-    val shape = if (progress == 0f || launching) CircleShape else MorphShape(morph, progress)
+    val shape = when {
+        launching -> CircleShape
+        progress == 0f -> restShape
+        else -> MorphShape(morph, progress)
+    }
     Box(
         modifier = modifier
             .size(HeroButtonRadius * 2)
@@ -472,13 +545,20 @@ private fun MixPlayButton(
             }
             .clip(shape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .testTag("home_your_mix_play"),
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onLongClickLabel = onLongPress?.let { HeroStyleLabel },
+                onLongClick = onLongPress,
+                hapticFeedbackEnabled = false,
+                onClick = onClick
+            )
+            .testTag(tag),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Filled.PlayArrow,
-            contentDescription = "Play your mix",
+            contentDescription = description,
             tint = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier
                 .size(44.dp)
@@ -490,7 +570,7 @@ private fun MixPlayButton(
     }
 }
 
-/** Four round shortcuts: history, newest, top tracks and a fresh mix. */
+/** A row of round shortcuts: [chosen], in that order. */
 @Composable
 fun HomeQuickActions(
     onOpenShelf: (HomeShelfKind) -> Unit,
@@ -500,39 +580,46 @@ fun HomeQuickActions(
      * shelf, because that shelf hides itself when a library yields no ready-made mixes --- which
      * is exactly the library where making one to order is most useful.
      */
-    onMakeAMix: () -> Unit
+    onMakeAMix: () -> Unit,
+    chosen: List<HomeAction> = HomeOptions().quickActions
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val actions = listOf(
-        // One neutral tone for all four: colour belongs to the music, not the shortcuts.
-        QuickAction("History", Icons.Filled.History, scheme.surfaceContainerHighest, scheme.onSurfaceVariant) { onOpenShelf(HomeShelfKind.JUMP_BACK_IN) },
-        QuickAction("Last added", Icons.Filled.LibraryAdd, scheme.surfaceContainerHighest, scheme.onSurfaceVariant) { onOpenShelf(HomeShelfKind.RECENTLY_ADDED) },
-        QuickAction("Most played", Icons.AutoMirrored.Filled.TrendingUp, scheme.surfaceContainerHighest, scheme.onSurfaceVariant) { onOpenShelf(HomeShelfKind.MOST_PLAYED) },
-        QuickAction("Shuffle", Icons.Filled.Shuffle, scheme.surfaceContainerHighest, scheme.onSurfaceVariant, onShuffle),
-        QuickAction("Make a mix", Icons.Filled.Tune, scheme.surfaceContainerHighest, scheme.onSurfaceVariant, onMakeAMix)
-    )
+    fun run(action: HomeAction) = when (action) {
+        HomeAction.HISTORY -> onOpenShelf(HomeShelfKind.JUMP_BACK_IN)
+        HomeAction.LAST_ADDED -> onOpenShelf(HomeShelfKind.RECENTLY_ADDED)
+        HomeAction.MOST_PLAYED -> onOpenShelf(HomeShelfKind.MOST_PLAYED)
+        HomeAction.SHUFFLE -> onShuffle()
+        HomeAction.MAKE_MIX -> onMakeAMix()
+        HomeAction.FAVOURITES -> onOpenShelf(HomeShelfKind.FAVOURITE_TRACKS)
+        HomeAction.REDISCOVER -> onOpenShelf(HomeShelfKind.REDISCOVER)
+        HomeAction.RECENT_ALBUMS -> onOpenShelf(HomeShelfKind.RECENTLY_PLAYED)
+    }
+    // Five share the width; more than that and the row slides, rather than squeezing the words.
+    val slides = chosen.size > 5
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (slides) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 12.dp)
             .testTag("home_quick_actions"),
-        horizontalArrangement = Arrangement.SpaceEvenly
+        horizontalArrangement = if (slides) Arrangement.spacedBy(4.dp) else Arrangement.SpaceEvenly
     ) {
-        actions.forEach { a ->
+        chosen.forEach { a ->
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = a.onClick)
+                    .clickable { run(a) }
+                    .testTag("quick_action_${a.key}")
                     .padding(8.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(a.container),
+                        // One neutral tone for all: colour belongs to the music, not the shortcuts.
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center
-                ) { Icon(a.icon, contentDescription = null, tint = a.content) }
+                ) { Icon(a.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Spacer(Modifier.height(6.dp))
                 Text(a.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -540,24 +627,28 @@ fun HomeQuickActions(
     }
 }
 
-private class QuickAction(
-    val label: String,
-    val icon: ImageVector,
-    val container: Color,
-    val content: Color,
-    val onClick: () -> Unit
-)
+internal val HomeAction.icon: ImageVector
+    get() = when (this) {
+        HomeAction.HISTORY -> Icons.Filled.History
+        HomeAction.LAST_ADDED -> Icons.Filled.LibraryAdd
+        HomeAction.MOST_PLAYED -> Icons.AutoMirrored.Filled.TrendingUp
+        HomeAction.SHUFFLE -> Icons.Filled.Shuffle
+        HomeAction.MAKE_MIX -> Icons.Filled.Tune
+        HomeAction.FAVOURITES -> Icons.Filled.Favorite
+        HomeAction.REDISCOVER -> Icons.Filled.Explore
+        HomeAction.RECENT_ALBUMS -> Icons.Filled.Album
+    }
 
 /** Artists ranked by plays across top and favourite tracks; each opens the artist page. */
 @Composable
-fun TopArtistsShelf(shelves: HomeShelves, header: @Composable () -> Unit) {
-    val top = remember(shelves) {
+fun TopArtistsShelf(shelves: HomeShelves, row: HomeRow = HomeRow.defaultFor(HomeSection.TOP_ARTISTS), header: @Composable () -> Unit) {
+    val top = remember(shelves, row.items) {
         (shelves.mostPlayed + shelves.favouriteTracks).distinctBy { it.id }
             .groupBy { it.artist }
             .filterKeys { it.isNotBlank() }
             .map { (_, tracks) -> tracks.maxBy { it.playCount } to tracks.sumOf { it.playCount + if (it.starred) 3 else 0 } }
             .sortedByDescending { it.second }
-            .take(15)
+            .take(row.items)
             .map { it.first }
     }
     if (top.isEmpty()) return
@@ -574,7 +665,7 @@ fun TopArtistsShelf(shelves: HomeShelves, header: @Composable () -> Unit) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(104.dp)
+                        .width(104.dp * row.size.factor)
                         .clip(RoundedCornerShape(16.dp))
                         .combinedClickable(
                             onLongClick = hold?.let { { it(HoldTarget.Artist(track.artistId, track.artist, track.coverArtUrl)) } },
@@ -590,7 +681,7 @@ fun TopArtistsShelf(shelves: HomeShelves, header: @Composable () -> Unit) {
                         coverArtUrl = track.coverArtUrl,
                         monogramText = track.artist,
                         modifier = Modifier
-                            .size(104.dp)
+                            .size(104.dp * row.size.factor)
                             .clip(CircleShape)
                     )
                     Spacer(Modifier.height(8.dp))
@@ -637,9 +728,12 @@ fun HomeLayoutEditor(
     var rowHeight by remember { mutableFloatStateOf(1f) }
     val haptics = LocalHapticFeedbackManager.current
     val hidden = HomeSection.entries.filter { it !in order }
+    val editor = LocalPageEditor.current
+    // The row whose gear is open. Picking a row up closes it, so every row dragged past is one row high.
+    var opened by remember { mutableStateOf<HomeSection?>(null) }
 
     val drag = DragCallbacks(
-        onStart = { section -> dragging = section; dragOffset = 0f; haptics?.performSubtleTick() },
+        onStart = { section -> opened = null; dragging = section; dragOffset = 0f; haptics?.performSubtleTick() },
         onDrag = { delta ->
             val section = dragging
             if (section != null) {
@@ -681,6 +775,7 @@ fun HomeLayoutEditor(
                     // Keep one section, so Home never ends up empty.
                     canToggle = order.size > 1,
                     onToggle = { onChange(order - section) },
+                    onOptions = if (editor != null && section.hasOptions()) ({ opened = section.takeIf { it != opened } }) else null,
                     modifier = Modifier
                         .zIndex(if (lifted) 1f else 0f)
                         .onSizeChanged { rowHeight = it.height.toFloat() }
@@ -693,6 +788,7 @@ fun HomeLayoutEditor(
                             clip = elevation > 0f
                         }
                 )
+                if (editor != null && opened == section) HomeRowControls(section, editor)
             }
         }
         if (hidden.isNotEmpty()) {
@@ -750,7 +846,9 @@ private fun HomeSectionRow(
     drag: DragCallbacks?,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    canToggle: Boolean = true
+    canToggle: Boolean = true,
+    /** Opens what this row itself can change; null when there's nothing. */
+    onOptions: (() -> Unit)? = null
 ) {
     // The detectors below outlive recompositions; read the latest callbacks, whose `order` is
     // current, rather than the ones captured when the row first appeared.
@@ -821,6 +919,9 @@ private fun HomeSectionRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (onOptions != null) IconButton(onClick = onOptions, modifier = Modifier.testTag("home_section_options_${section.name.lowercase()}")) {
+            Icon(Icons.Filled.Tune, contentDescription = "Change ${section.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.width(8.dp))
         Switch(checked = visible, enabled = canToggle, onCheckedChange = { onToggle() })
     }
@@ -847,7 +948,7 @@ fun HomeLayoutSheet(
         ) {
             Text("Customize Home", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Drag the handles to reorder, switch off what you don't use.",
+                "Drag the handles to reorder, switch off what you don't use, and tap the sliders to change a row.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
@@ -863,7 +964,8 @@ fun HomeLayoutSheet(
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MixesShelf(mixes: List<LibraryMix>, onPlay: (LibraryMix) -> Unit, onMakeAMix: () -> Unit = {}) {
+fun MixesShelf(mixes: List<LibraryMix>, onPlay: (LibraryMix) -> Unit, onMakeAMix: () -> Unit = {}, size: ItemSize = ItemSize.NORMAL) {
+    val side = 156.dp * size.factor
     val hold = LocalHold.current
     Column {
         // "Make one" opens the dials, for when none of the ready-made mixes is what you want.
@@ -875,7 +977,7 @@ fun MixesShelf(mixes: List<LibraryMix>, onPlay: (LibraryMix) -> Unit, onMakeAMix
             items(mixes, key = { it.key }) { mix ->
                 Column(
                     modifier = Modifier
-                        .width(156.dp)
+                        .width(side)
                         .clip(RoundedCornerShape(20.dp))
                         .combinedClickable(
                             onClickLabel = "Play ${mix.title}",
@@ -886,7 +988,7 @@ fun MixesShelf(mixes: List<LibraryMix>, onPlay: (LibraryMix) -> Unit, onMakeAMix
                         .padding(bottom = 12.dp)
                         .testTag("mix_${mix.key}")
                 ) {
-                    MixCollage(mix.covers, Modifier.size(156.dp))
+                    MixCollage(mix.covers, Modifier.size(side))
                     Text(
                         mix.title,
                         style = MaterialTheme.typography.titleSmallEmphasized,

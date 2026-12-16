@@ -59,6 +59,14 @@
                 <action android:name="android.intent.action.MUSIC_PLAYER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Portable themes from chats, downloads and file managers. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
             <!-- "Open with": song files from file managers, chats and downloads. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

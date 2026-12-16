@@ -8,6 +8,7 @@ import io.github.roggzuay.ondalune.ui.viewmodel.UpdateController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -44,5 +45,15 @@ class UpdateControllerTest {
         updates.clearAvailableUpdate()
         updates.showUpdateDetails()
         assertFalse(updates.updateDetailsOpen.value)
+    }
+
+    @Test
+    fun askingForTheNewsIsRememberedUntilItIsClosed() {
+        val updates = controller()
+        assertFalse(updates.whatsNewAsked.value)
+        updates.showWhatsNew()
+        assertTrue(updates.whatsNewAsked.value)
+        updates.dismissWhatsNew()
+        assertFalse(updates.whatsNewAsked.value)
     }
 }

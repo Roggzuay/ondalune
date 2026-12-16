@@ -1,0 +1,76 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "dc1aedd1-5f4a-4b32-806a-84c3b414da85",
+  "name": "Chrome Y2K",
+  "author": "Ondalune",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "dark",
+    "source": "custom",
+    "seed": "#8CB8E8",
+    "palette": "fidelity",
+    "contrast": 0
+  },
+  "text": {
+    "header": "unbounded",
+    "body": "flexWide",
+    "monoBadges": true,
+    "eyebrows": false
+  },
+  "shapes": {
+    "corners": "expressive",
+    "art": "circle",
+    "rowArt": "squircle",
+    "artBorder": true,
+    "standardShapes": false
+  },
+  "lists": {
+    "cardRows": false,
+    "cardTiles": true,
+    "shelfPlayButtons": false,
+    "nowPlayingRow": "fixed",
+    "codecBadges": true,
+    "centreTiles": false
+  },
+  "home": {
+    "sections": "default"
+  },
+  "hero": {
+    "layout": "confetti",
+    "shapes": "pixel",
+    "variety": "fixed"
+  },
+  "player": {
+    "background": "ripple",
+    "seekBar": "squiggly",
+    "remainingTime": false,
+    "formatBadge": true,
+    "starButton": true
+  },
+  "navigation": {
+    "dock": "standard",
+    "hideMiniPlayerOnScroll": true,
+    "transparency": 80
+  },
+  "feel": {
+    "motion": "expressive",
+    "haptics": true
+  },
+  "library": {
+    "spacing": "tight"
+  },
+  "album": {
+    "header": "banner",
+    "coverSize": "normal",
+    "titlePlace": "start",
+    "boldTitle": true,
+    "backdrop": "blur",
+    "dim": 40
+  },
+  "artist": {
+    "headerHeight": 120,
+    "titlePlace": "start",
+    "boldTitle": true
+  }
+}

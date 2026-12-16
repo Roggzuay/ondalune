@@ -15,6 +15,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.roggzuay.ondalune.ui.screens.OndaluneLaunchIntroTracker
@@ -129,6 +131,8 @@ class MainActivity : ComponentActivity() {
     private val openLyricsRequests = androidx.compose.runtime.mutableIntStateOf(0)
     /** A song file another app opened with Ondalune, waiting to play. */
     private val openedFile = androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null)
+    private val openedTheme = androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null)
+    private var openedRouteJob: kotlinx.coroutines.Job? = null
     // Taps on the "update available" notification.
     private val showUpdateRequests = androidx.compose.runtime.mutableIntStateOf(0)
     private var displayManager: DisplayManager? = null
@@ -223,7 +227,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            OndaluneMainShell(viewModel = ondaluneViewModel)
+            OndaluneMainShell(viewModel = ondaluneViewModel, openedTheme = openedTheme.value, onThemeOpened = { openedTheme.value = null })
         }
     }
 
@@ -239,7 +243,21 @@ class MainActivity : ComponentActivity() {
     private fun consumeOpenedFile(intent: Intent?) {
         // Reopened from Recents, the task hands back the intent that started it: that file played already.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { openedFile.value = it }
+        if (intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        openedRouteJob?.cancel()
+        val type = intent.type.orEmpty()
+        if (type.startsWith("audio/") || type == "application/ogg" || type == "application/x-flac") {
+            openedFile.value = uri
+        } else openedRouteJob = lifecycleScope.launch {
+            when (val route = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                io.github.roggzuay.ondalune.data.look.ThemeFiles.routeOpenedUri(contentResolver, intent)
+            }) {
+                is io.github.roggzuay.ondalune.data.look.OpenedRoute.Theme -> openedTheme.value = route.uri
+                is io.github.roggzuay.ondalune.data.look.OpenedRoute.Song -> openedFile.value = route.uri
+                io.github.roggzuay.ondalune.data.look.OpenedRoute.None -> Unit
+            }
+        }
     }
 
     private fun consumeOpenLyrics(intent: Intent?) {

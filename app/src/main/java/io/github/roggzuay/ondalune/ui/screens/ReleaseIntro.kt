@@ -1,5 +1,29 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import io.github.roggzuay.ondalune.ui.theme.LocalArtworkPalette
+import io.github.roggzuay.ondalune.ui.components.BackdropPreview
+import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.State
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Swipe
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -146,6 +170,10 @@ fun ReleaseIntro(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.widthIn(max = 460.dp)
                     )
+                    if (pages[index].steps.isNotEmpty()) {
+                        Spacer(Modifier.height(24.dp))
+                        IntroSteps(pages[index].steps)
+                    }
                     if (pages[index].youTubeSignIn) {
                         Spacer(Modifier.height(24.dp))
                         YouTubeSignInBlock(youTube, onYouTubeSignIn, signInButton)
@@ -230,8 +258,77 @@ private fun YouTubeSignInBlock(
     }
 }
 
+/** What to do, numbered, in the order to do it. TalkBack reads each with its number. */
+@Composable
+private fun IntroSteps(steps: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+        steps.forEachIndexed { i, step ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("release_intro_step_$i")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+                ) {
+                    Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+                Spacer(Modifier.width(14.dp))
+                Text(step, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** Runs from 0 to 1 and back for as long as the page is up, or rests at 1 with motion reduced. */
+@Composable
+private fun introSway(ms: Int): State<Float> {
+    if (LocalReducedMotion.current) return remember { mutableFloatStateOf(1f) }
+    return rememberInfiniteTransition(label = "introSway").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(ms, delayMillis = 700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "introSway"
+    )
+}
+
+/** The Ball bar in small, rolling out and back. */
+@Composable
+private fun BallArtwork() {
+    val sway = introSway(1100)
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.size(240.dp, 160.dp).background(scheme.primaryContainer, MaterialTheme.shapes.extraLarge)) {
+        Canvas(Modifier.fillMaxSize().padding(20.dp)) {
+            val h = 48.dp.toPx()
+            val w = h + (size.width - h) * sway.value
+            val left = size.width - w
+            val top = size.height - h
+            drawRoundRect(scheme.surface, Offset(left, top), Size(w, h), CornerRadius(h / 2))
+            for (i in 1..3) {
+                val x = size.width - h / 2 - (3 - i) * (size.width - h) / 3f
+                drawCircle(scheme.onSurfaceVariant, 5.dp.toPx(), Offset(x, top + h / 2), alpha = ((x - left - h) / h).coerceIn(0f, 1f) * 0.8f)
+            }
+            drawCircle(scheme.primary, h / 2 - 6.dp.toPx(), Offset(left + h / 2, top + h / 2))
+        }
+    }
+}
+
+/** Orbits itself, in the colours of the cover that plays. */
+@Composable
+private fun OrbitsArtwork() {
+    val moment = if (LocalReducedMotion.current) remember { mutableFloatStateOf(4f) } else {
+        rememberInfiniteTransition(label = "introOrbits").animateFloat(
+            0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), label = "introOrbits"
+        )
+    }
+    BackdropPreview(
+        PlayerBackgroundAnimationStyle.ORBITS,
+        LocalArtworkPalette.current,
+        Modifier.size(200.dp).clip(MaterialTheme.shapes.extraLarge)
+    ) { moment.value }
+}
+
 @Composable
 private fun IntroArtwork(art: IntroArt) {
+    if (art == IntroArt.BALL) return BallArtwork()
+    if (art == IntroArt.ORBITS) return OrbitsArtwork()
     if (art == IntroArt.ICON) {
         OndaluneBrandEmblem(size = 160.dp, variant = AppIconVariant.MOONLIGHT)
         return
@@ -241,6 +338,11 @@ private fun IntroArtwork(art: IntroArt) {
         IntroArt.CATALOG_SEARCH -> Icons.Filled.TravelExplore
         IntroArt.STREAM_ONLY -> Icons.Filled.CloudOff
         IntroArt.YOUTUBE_SIGN_IN -> Icons.Filled.AccountCircle
+        IntroArt.THEMES -> Icons.Filled.Palette
+        IntroArt.REMIX -> Icons.Filled.Casino
+        IntroArt.NAVIGATION -> Icons.Filled.SwapHoriz
+        IntroArt.PAGES -> Icons.Filled.Tune
+        IntroArt.SONGS -> Icons.Filled.Swipe
         else -> Icons.Filled.BugReport
     }
     Box(

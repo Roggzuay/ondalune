@@ -1,0 +1,76 @@
+{
+  "format": "ondalune-theme",
+  "version": 1,
+  "id": "5a085f92-365a-49c0-868a-812ce1eb0e11",
+  "name": "Rubber Hose",
+  "author": "Ondalune",
+  "createdAt": "2026-12-16T00:00:00Z",
+  "colors": {
+    "mode": "light",
+    "source": "custom",
+    "seed": "#EF8840",
+    "palette": "expressive",
+    "contrast": 0
+  },
+  "text": {
+    "header": "fredoka",
+    "body": "figtree",
+    "monoBadges": true,
+    "eyebrows": false
+  },
+  "shapes": {
+    "corners": "pill",
+    "art": "puffy",
+    "rowArt": "squircle",
+    "artBorder": true,
+    "standardShapes": false
+  },
+  "lists": {
+    "cardRows": false,
+    "cardTiles": true,
+    "shelfPlayButtons": false,
+    "nowPlayingRow": "soft",
+    "codecBadges": true,
+    "centreTiles": true
+  },
+  "home": {
+    "sections": "default"
+  },
+  "hero": {
+    "layout": "bloom",
+    "shapes": "petals",
+    "variety": "fixed"
+  },
+  "player": {
+    "background": "comic",
+    "seekBar": "squiggly",
+    "remainingTime": false,
+    "formatBadge": true,
+    "starButton": true
+  },
+  "navigation": {
+    "dock": "standard",
+    "hideMiniPlayerOnScroll": true,
+    "transparency": 15
+  },
+  "feel": {
+    "motion": "expressive",
+    "haptics": true
+  },
+  "library": {
+    "spacing": "airy"
+  },
+  "album": {
+    "header": "poster",
+    "coverSize": "large",
+    "titlePlace": "centre",
+    "boldTitle": true,
+    "backdrop": "blur",
+    "dim": 40
+  },
+  "artist": {
+    "headerHeight": 110,
+    "titlePlace": "centre",
+    "boldTitle": true
+  }
+}

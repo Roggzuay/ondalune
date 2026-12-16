@@ -451,7 +451,8 @@ enum class SmartShuffleProfile(val label: String, val description: String) {
 
 enum class DockStyle(val label: String, val description: String) {
     FLOATING("Floating", "A tonal capsule that lifts off the page, apart from the mini player"),
-    STATIC("Standard", "The mini player and the bar blend into one, over a soft blur of the page")
+    STATIC("Standard", "The mini player and the bar blend into one, over a soft blur of the page"),
+    BALL("Ball", "A small glass ball in the corner. Tap it and the bar rolls out to the left")
 }
 
 enum class AppThemeMode(val label: String) {
@@ -486,7 +487,8 @@ enum class AppFont(val label: String) {
  */
 enum class AppColorSource(val label: String, val description: String) {
     COVER("Follow the cover", "Every page takes its colours from the song that is playing"),
-    SOLID("One steady colour", "The app keeps one palette; only the player follows the cover")
+    SOLID("One steady colour", "The app keeps one palette; only the player follows the cover"),
+    CUSTOM("My colour", "Every page takes its colours from a colour you pick")
 }
 
 /** Rows the Home screen can show, in the user's order. */
@@ -697,10 +699,15 @@ data class SleepTimerState(
  */
 enum class PlayerBackgroundAnimationStyle(val label: String, val description: String) {
     ARTWORK_GLOW("Blurred cover", "The cover, zoomed in and blurred behind the whole player"),
-    MESH_SPIN("Mesh", "Thick textured glass over the cover, its facets shifting as you watch"),
-    COMIC("Comic", "The cover's colours in printed dots, drifting past and surging on the kick"),
+    // Stored by name, so the name stays though the style is now called Glass.
+    MESH_SPIN("Glass", "One poured sheet of glass over the cover, with light rolling along its swells"),
+    COMIC("Comic", "A printed page in the cover's colours. The dots stay put and their ink slowly breathes"),
     RIPPLE("Ripple", "A heartbeat in the middle, and a ring wherever the kick lands"),
-    ARTWORK_REACTIVE("Night light", "The blurred cover, breathing and drifting with the music")
+    ARTWORK_REACTIVE("Night light", "The blurred cover, breathing and drifting with the music"),
+    TIDE("Tide", "A moon low over the sea, and waves the bass lifts a little"),
+    LAVA("Lava lamp", "Soft wax that rises, joins and parts in its own time"),
+    ORBITS("Orbits", "The next song's cover, with the two after it circling like comets"),
+    STARDUST("Stardust", "Four-pointed stars that twinkle with the top notes")
 }
 
 /**
@@ -740,12 +747,37 @@ data class PlayerCustomizationSettings(
     /** Re-pick the launcher icon whose colour is closest to the theme whenever the theme changes. */
     val iconFollowsTheme: Boolean = false,
     val dockStyle: DockStyle = DockStyle.STATIC,
+    val navigationLayout: NavigationLayout = NavigationLayout.Default,
+    /** How each page looks and what gestures do, beyond the theme. */
+    val pages: PageOptions = PageOptions(),
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val cornerStylePreset: CornerStylePreset = CornerStylePreset.EXPRESSIVE_ROUNDED,
     val headerFont: AppFont = AppFont.AUTO,
     val bodyFont: AppFont = AppFont.AUTO,
     /** Whether every page follows the playing cover's colours, or keeps one steady palette. */
     val appColorSource: AppColorSource = AppColorSource.SOLID,
+    /** The colour behind [AppColorSource.CUSTOM], as #RRGGBB. */
+    val colorSeedHex: String = "#FF6B5B",
+    /** How the app's colours are made from a picked colour or a cover. */
+    val paletteStyle: ThemePalette = ThemePalette.VIBRANT,
+    /** -1 (softer) to 1 (stronger); 0 is Material's normal contrast. */
+    val contrast: Float = 0f,
+    val artShape: ArtShape = ArtShape.SQUIRCLE,
+    val rowArtShape: ArtShape = ArtShape.SQUIRCLE,
+    val artBorder: Boolean = true,
+    val standardShapes: Boolean = false,
+    val cardRows: Boolean = false,
+    val cardTiles: Boolean = true,
+    val shelfPlayButtons: Boolean = false,
+    val nowPlayingRow: NowPlayingRow = NowPlayingRow.FIXED,
+    val monoBadges: Boolean = true,
+    val eyebrows: Boolean = false,
+    val motionStyle: MotionStyle = MotionStyle.EXPRESSIVE,
+    val heroLayout: HeroLayout = HeroLayout.SCATTER,
+    val heroShapes: HeroShapeSet = HeroShapeSet.CLASSIC,
+    val heroVariety: HeroVariety = HeroVariety.FIXED,
+    /** The style EACH_MIX last dealt, and to which mix. Kept by the app, not chosen, so it is never part of a theme. */
+    val heroLast: String? = null,
     /** Set once the first-run note about the navigation bar has been shown. */
     val seenDockIntro: Boolean = false,
     /** Custom Home order (visible sections only); empty = follow the theme's default layout. */

@@ -1,5 +1,12 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import io.github.roggzuay.ondalune.data.model.SubsonicArtist
+import io.github.roggzuay.ondalune.data.model.AlbumPageOptions
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.Dp
+import io.github.roggzuay.ondalune.data.model.AlbumBackdrop
+import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -81,7 +88,9 @@ fun PlayerBackdrop(
     isPlaying: Boolean,
     playbackSpeed: Float,
     modifier: Modifier = Modifier,
-    /** Bass, middle and top of what is playing, each 0..1. Only the two live scenes read it. */
+    /** The songs that play next, nearest first. Orbits shows their covers. */
+    upcoming: List<SubsonicTrack> = emptyList(),
+    /** Bass, middle and top of what is playing, each 0..1. Only scenes that listen read it. */
     readLevels: (FloatArray) -> Unit = {},
     /** Told while a scene that listens is on screen, so nothing is measured for nobody. */
     onWantLevels: (Boolean) -> Unit = {}
@@ -89,13 +98,13 @@ fun PlayerBackdrop(
     val reducedMotion = LocalReducedMotion.current
     val clock = remember { mutableFloatStateOf(0f) }
     val coverBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    // Two scenes listen to the music; the rest move on their own clock. Blurred cover does not
+    // Some scenes listen to the music; the rest move on their own clock. Blurred cover does not
     // move at all, which is the point of it.
-    val listens = !reducedMotion && (
-        style == PlayerBackgroundAnimationStyle.ARTWORK_REACTIVE ||
-            style == PlayerBackgroundAnimationStyle.RIPPLE ||
-            style == PlayerBackgroundAnimationStyle.COMIC
-        )
+    val listens = !reducedMotion && style.listensToMusic
+    // Only these two hurry with the music. A sea or an atom that speeds up and slows down on
+    // every phrase is hard to look at.
+    val keepsPace = style == PlayerBackgroundAnimationStyle.ARTWORK_REACTIVE ||
+        style == PlayerBackgroundAnimationStyle.RIPPLE
     val moves = style != PlayerBackgroundAnimationStyle.ARTWORK_GLOW
     val animate = isPlaying && !reducedMotion && (moves || !coverBlur)
 
@@ -105,13 +114,8 @@ fun PlayerBackdrop(
     val mid = remember { mutableFloatStateOf(0f) }
     val high = remember { mutableFloatStateOf(0f) }
     val levels = remember { FloatArray(3) }
-
-    /**
-     * How far the comic field has travelled. It is accumulated rather than worked out from the
-     * clock, because the kick speeds it up: multiplying the clock would jump the whole field
-     * forward the instant the bass arrived instead of surging it along.
-     */
-    val comicTravel = remember { mutableFloatStateOf(0f) }
+    val buffers = remember { SceneBuffers() }
+    val balls = rememberOrbitBalls(upcoming, wanted = style == PlayerBackgroundAnimationStyle.ORBITS)
 
     /** Ripples in flight: x, y, the moment each started, and how hard it was hit. */
     val ripples = remember { FloatArray(RippleSlots * 4) }
@@ -131,7 +135,7 @@ fun PlayerBackdrop(
     // seventy times, and each rebuild spends a frame re-reading the clock before it can advance,
     // so the picture stuttered for exactly as long as "Easing into your sound" was on screen.
     val speedNow by rememberUpdatedState(playbackSpeed)
-    LaunchedEffect(animate, listens) {
+    LaunchedEffect(animate, listens, keepsPace) {
         if (!animate) {
             // Coming to rest over about a third of a second rather than snapping flat, which
             // would read as the picture being switched off. Timed, not counted in frames: the
@@ -157,7 +161,7 @@ fun PlayerBackdrop(
             withFrameNanos { now ->
                 val dt = (now - last) / 1_000_000_000f
                 // Drift carries on with the music; the reactive scene speeds up a little with it.
-                val pace = if (listens) 1f + mid.floatValue * 0.6f else 1f
+                val pace = if (listens && keepsPace) 1f + mid.floatValue * 0.6f else 1f
                 clock.floatValue += dt * speedNow.coerceIn(0.5f, 2f) * pace
                 last = now
                 if (listens) {
@@ -174,11 +178,6 @@ fun PlayerBackdrop(
                     high.floatValue *= keep
                 }
                 val bass = low.floatValue
-                // The comic field runs at a steady pace and surges on the kick.
-                // Wrapped rather than left to grow: multiplied by the step over a long session
-                // it reached a size where float resolution swallowed the per-frame increment.
-                comicTravel.floatValue = (comicTravel.floatValue +
-                    dt * (ComicDriftSteps + bass * ComicKickSteps)) % 1024f
                 // A kick is the bass climbing quickly, not merely being loud: a sustained bass
                 // note would otherwise spawn a ripple on every frame of itself.
                 val rise = bass - lastLow[0]
@@ -202,7 +201,7 @@ fun PlayerBackdrop(
     val scheme = MaterialTheme.colorScheme
     val base = scheme.surface
     val dark = base.luminance() < 0.5f
-    val source = palette.regions.ifEmpty { palette.swatches }
+    val source = palette.backdropColors()
     fun pick(i: Int) = tune(source.getOrElse(i) { source.getOrElse(i % source.size.coerceAtLeast(1)) { palette.seed } }, dark)
     val c0 by animateColorAsState(pick(0), tween(1600), label = "bd0")
     val c1 by animateColorAsState(pick(1), tween(1600), label = "bd1")
@@ -223,21 +222,14 @@ fun PlayerBackdrop(
         // The cover itself, zoomed past the screen's edges and blurred: the picture at the top of
         // the player carries on, out of focus, behind everything below it.
         val fill = max(maxWidth / CoverBox, maxHeight / CoverBox) * 1.08f
-        when (style) {
-            // Comic paints its own ground edge to edge, so blurring a cover under it is work
-            // nobody sees.
-            PlayerBackgroundAnimationStyle.COMIC -> Unit
-            // Mesh turns the cover, so it has to be wide enough that a corner never swings in.
-            PlayerBackgroundAnimationStyle.MESH_SPIN -> if (coverBlur) {
-                BlurredCover(track, fill * 1.42f) {
-                    CoverMotion(scale = 1f, drift = 0f, rotation = clock.floatValue * MeshSpinPerSecond)
-                }
-            }
+        when {
+            // Blurring a cover under a scene that covers it is work nobody sees.
+            style.paintsItsOwnGround -> Unit
             // Night light breathes the same picture: it swells on the bass and drifts on the
             // mids, read in the layer phase so it costs no recomposition.
-            PlayerBackgroundAnimationStyle.ARTWORK_REACTIVE -> if (coverBlur) {
+            style == PlayerBackgroundAnimationStyle.ARTWORK_REACTIVE -> if (coverBlur) {
                 BlurredCover(track, fill) {
-                    CoverMotion(1f + low.floatValue * ReactiveSwell, mid.floatValue, 0f)
+                    CoverMotion(1f + low.floatValue * ReactiveSwell, mid.floatValue)
                 }
             }
             else -> if (coverBlur) BlurredCover(track, fill)
@@ -249,15 +241,22 @@ fun PlayerBackdrop(
                 PlayerBackgroundAnimationStyle.ARTWORK_GLOW ->
                     if (!coverBlur) mesh(colors, t, alpha = 0.55f, amplitude = 0.16f)
 
-                // A mesh of the cover's colours turning against the cover behind it. The two
-                // opposite rotations are what stop it reading as a single drifting blur.
                 PlayerBackgroundAnimationStyle.MESH_SPIN ->
-                    texturedGlass(drawn, base, t, mid.floatValue, overCover = coverBlur)
+                    liquidGlass(drawn, t, overCover = coverBlur, buffers.glass, buffers.scratch)
 
-                // Printed dots in the cover's colours, the whole field drifting steadily past as
-                // though it were outside a window.
-                PlayerBackgroundAnimationStyle.COMIC ->
-                    comicDots(drawn, t, comicTravel.floatValue, low.floatValue)
+                PlayerBackgroundAnimationStyle.COMIC -> comicPage(drawn, t)
+
+                PlayerBackgroundAnimationStyle.TIDE ->
+                    tide(drawn, base, t, low.floatValue, high.floatValue, buffers.path, buffers.trail(density))
+
+                PlayerBackgroundAnimationStyle.LAVA ->
+                    lavaLamp(drawn, base, t, buffers.lava, buffers.blobs, buffers.scratch)
+
+                PlayerBackgroundAnimationStyle.ORBITS ->
+                    orbits(drawn, base, t, low.floatValue, buffers.thin(density), buffers.path, balls)
+
+                PlayerBackgroundAnimationStyle.STARDUST ->
+                    stardust(drawn, base, t, high.floatValue, buffers.path)
 
                 // Rings leaving the cover on the bass.
                 PlayerBackgroundAnimationStyle.RIPPLE ->
@@ -277,12 +276,9 @@ fun PlayerBackdrop(
             // A drawn scene is the picture rather than a wash under one, so it keeps far more of
             // itself --- scrimming Comic or Ripple as heavily as a photograph is what made the
             // old backdrops indistinguishable from each other.
-            val drawnScene = style == PlayerBackgroundAnimationStyle.COMIC ||
-                style == PlayerBackgroundAnimationStyle.RIPPLE ||
-                style == PlayerBackgroundAnimationStyle.MESH_SPIN
             drawRect(
                 when {
-                    drawnScene -> Brush.verticalGradient(
+                    style.isDrawnScene -> Brush.verticalGradient(
                         0f to Color.Transparent,
                         0.5f to base.copy(alpha = 0.10f),
                         1f to base.copy(alpha = if (dark) 0.34f else 0.40f)
@@ -317,23 +313,11 @@ private const val ReactiveSwell = 0.16f
 /** The furthest the blurred cover drifts, in density-independent pixels. */
 private const val ReactiveDriftPx = 44f
 
-/** Degrees a second the cover and the mesh turn, in opposite directions. */
-private const val MeshSpinPerSecond = 2.6f
-
-/** How many dot-widths the comic field travels each second at rest, and on a full kick. */
-private const val ComicDriftSteps = 0.38f
-private const val ComicKickSteps = 1.9f
-
 private const val RippleRings = 5
 
 /** How many kick-born ripples can be in the air at once, and how long each lives. */
 private const val RippleSlots = 12
 private const val RippleLifeSeconds = 1.9f
-
-/** Panes across the narrow side of the glass: enough to read as a rough surface, not a window. */
-private const val GlassPanes = 8.5f
-
-private class Colors(val c0: Color, val c1: Color, val c2: Color, val c3: Color, val c4: Color)
 
 /**
  * Keep the cover's hue but push it clear of the page, so a drawn scene reads against the surface
@@ -378,6 +362,9 @@ private fun tune(color: Color, dark: Boolean): Color {
  */
 class PageBackdrop {
     val pages = mutableStateMapOf<Any, SubsonicAlbum>()
+
+    /** The same for artist pages and their portraits. */
+    val portraits = mutableStateMapOf<Any, SubsonicArtist>()
     val haze = HazeState()
 
     fun albumFor(id: String?): SubsonicAlbum? = id?.let { wanted -> pages.values.firstOrNull { it.id == wanted } }
@@ -393,17 +380,24 @@ val LocalPageBackdrop = staticCompositionLocalOf<PageBackdrop?> { null }
  * own blur still sees the cover.
  */
 @Composable
-fun ShellAlbumBackdrop(backdrop: PageBackdrop, shownAlbumId: String?, dockHaze: HazeState) {
-    val album = backdrop.albumFor(shownAlbumId)?.takeIf {
-        it.coverArtUrl.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    }
+fun ShellAlbumBackdrop(backdrop: PageBackdrop, shownAlbumId: String?, dockHaze: HazeState, shownArtistId: String? = null) {
+    val albumOptions = LocalStyleSpec.current.pages.album
+    val cover = when {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> null
+        shownAlbumId != null -> backdrop.albumFor(shownAlbumId)
+            ?.takeIf { albumOptions.backdrop != AlbumBackdrop.PLAIN }
+            ?.let { ShellCover("album:${it.id}", it.paletteSeedHex, it.accentHex, it.artStyleIndex, it.coverArtUrl, albumOptions) }
+        // How an album page's cover looks is chosen for albums; a portrait always gets the usual blur.
+        else -> backdrop.portraits.values.firstOrNull { it.id == shownArtistId }
+            ?.let { ShellCover("artist:${it.id}", it.paletteSeedHex, it.accentHex, it.artStyleIndex, it.coverArtUrl, AlbumPageOptions()) }
+    }?.takeIf { it.url.isNotBlank() }
     // The top bar has no ground of its own, and the page's veil is thinnest just below the status
     // bar: a band the bar's own height, so its title and icons hold their contrast on any cover.
     val barBand = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp + 28.dp
     val page = MaterialTheme.colorScheme.background
     AnimatedContent(
-        targetState = album,
-        contentKey = { it?.id },
+        targetState = cover,
+        contentKey = { it?.key },
         transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(260)) },
         label = "shellAlbumBackdrop"
     ) { shown ->
@@ -415,11 +409,12 @@ fun ShellAlbumBackdrop(backdrop: PageBackdrop, shownAlbumId: String?, dockHaze: 
                 .testTag("shell_album_backdrop")
         ) {
             BlurredCoverPage(
-                seedHex = shown.paletteSeedHex,
+                seedHex = shown.seedHex,
                 accentHex = shown.accentHex,
                 artStyleIndex = shown.artStyleIndex,
-                coverArtUrl = shown.coverArtUrl,
-                modifier = Modifier.fillMaxSize()
+                coverArtUrl = shown.url,
+                modifier = Modifier.fillMaxSize(),
+                options = shown.options
             )
             Box(
                 Modifier
@@ -429,6 +424,41 @@ fun ShellAlbumBackdrop(backdrop: PageBackdrop, shownAlbumId: String?, dockHaze: 
             )
         }
     }
+}
+
+private data class ShellCover(
+    val key: String, val seedHex: String, val accentHex: String, val artStyleIndex: Int, val url: String, val options: AlbumPageOptions
+)
+
+/**
+ * How tall the app's top bar is right now, status bar included. The shell keeps every page clear of
+ * it; a page that wants its picture under the bar takes the room back with [underTopBar]. Read it
+ * while laying out or drawing, never while composing: a page coming back with the bar is then
+ * measured at the bar's real height from its first frame, and reopens where it was left.
+ */
+val LocalTopBarRoom = staticCompositionLocalOf<() -> Dp> { { 0.dp } }
+
+/** Keeps this below a top bar [room] tall. */
+fun Modifier.belowTopBar(room: () -> Dp): Modifier = layout { measurable, constraints ->
+    val top = room().roundToPx()
+    val placeable = measurable.measure(constraints.offset(vertical = -top))
+    layout(placeable.width, placeable.height + top) { placeable.place(0, top) }
+}
+
+/** Undoes [belowTopBar]: the content runs on up behind the bar to the top of the screen. */
+fun Modifier.underTopBar(room: () -> Dp): Modifier = layout { measurable, constraints ->
+    val top = room().roundToPx()
+    val placeable = measurable.measure(constraints.offset(vertical = top))
+    layout(placeable.width, (placeable.height - top).coerceAtLeast(0)) { placeable.place(0, -top) }
+}
+
+/**
+ * How opaque the page's veil is over its cover. [dim] 50 is [usual]; 0 lets far more of the cover
+ * through but never all of it, since song titles are read on it, and 100 nearly hides it.
+ */
+internal fun pageVeil(usual: Float, dim: Int): Float {
+    val at = dim.coerceIn(0, 100) / 50f
+    return if (at <= 1f) usual * (0.6f + 0.4f * at) else usual + (0.94f - usual) * (at - 1f)
 }
 
 /**
@@ -442,14 +472,25 @@ fun BlurredCoverPage(
     accentHex: String,
     artStyleIndex: Int,
     coverArtUrl: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    options: AlbumPageOptions = LocalStyleSpec.current.pages.album
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || coverArtUrl.isBlank()) return
     val page = MaterialTheme.colorScheme.background
     val dark = page.luminance() < 0.5f
+    val sharp = options.backdrop == AlbumBackdrop.SHARP
+    // A sharp cover has edges and lettering of its own, so it's veiled more to start with.
+    fun veil(usual: Float) = page.copy(alpha = pageVeil(if (sharp) usual + 0.16f else usual, options.dim))
     BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
         val fill = max(maxWidth / CoverBox, maxHeight / CoverBox) * 1.08f
-        ExpressiveArtwork(
+        if (sharp) ExpressiveArtwork(
+            seedHex = seedHex,
+            accentHex = accentHex,
+            artStyleIndex = artStyleIndex,
+            coverArtUrl = coverArtUrl,
+            fullBleed = true,
+            modifier = Modifier.matchParentSize()
+        ) else ExpressiveArtwork(
             seedHex = seedHex,
             accentHex = accentHex,
             artStyleIndex = artStyleIndex,
@@ -471,10 +512,10 @@ fun BlurredCoverPage(
                         // Songs scroll over every part of it, so the top is veiled nearly as much
                         // as the foot: a bright corner of a cover swallowed the track numbers.
                         // The first stop sits under the status bar and keeps its icons readable.
-                        0f to page.copy(alpha = 0.62f),
-                        0.06f to page.copy(alpha = if (dark) 0.34f else 0.44f),
-                        0.45f to page.copy(alpha = if (dark) 0.46f else 0.56f),
-                        1f to page.copy(alpha = if (dark) 0.62f else 0.72f)
+                        0f to veil(0.62f),
+                        0.06f to veil(if (dark) 0.34f else 0.44f),
+                        0.45f to veil(if (dark) 0.46f else 0.56f),
+                        1f to veil(if (dark) 0.62f else 0.72f)
                     )
                 )
         )
@@ -482,13 +523,13 @@ fun BlurredCoverPage(
 }
 
 /** What a live scene does to the blurred cover, read fresh in the layer phase every frame. */
-internal class CoverMotion(val scale: Float, val drift: Float, val rotation: Float)
+internal class CoverMotion(val scale: Float, val drift: Float)
 
 @Composable
 private fun BlurredCover(
     track: SubsonicTrack,
     fill: Float,
-    /** Live scenes only: swell, drift and turn, all read in the layer phase, per frame. */
+    /** Live scenes only: swell and drift, both read in the layer phase, per frame. */
     motion: (() -> CoverMotion)? = null
 ) {
     // Blurring a small box and scaling the cached result is far cheaper than blurring the screen.
@@ -507,7 +548,6 @@ private fun BlurredCover(
                     // A hand's width of drift at the loudest, and never more than that.
                     translationX = m.drift * ReactiveDriftPx * density
                     translationY = m.drift * ReactiveDriftPx * 0.6f * density
-                    rotationZ = m.rotation
                 }
             }
     ) {
@@ -531,47 +571,6 @@ private fun BlurredCover(
     }
 }
 
-
-/**
- * Printed dots, the way a comic page is printed: one flat ground in the cover's colours, and a
- * grid of dots over it whose size and tint follow a slow field, so they read as bands of shade
- * rather than noise.
- *
- * The field travels steadily and surges on the kick. [travel] is accumulated by the caller rather
- * than taken from the clock, because speeding up a position computed from the clock would jump
- * the whole field forward the moment the bass arrived instead of pushing it along.
- */
-private fun DrawScope.comicDots(c: Colors, t: Float, travel: Float, bass: Float) {
-    drawRect(
-        Brush.linearGradient(
-            listOf(c.c0, c.c3, c.c2),
-            start = Offset(0f, 0f),
-            end = Offset(size.width, size.height)
-        )
-    )
-    val step = size.minDimension / 13f
-    val run = travel * step
-    val cols = (size.width / step).toInt() + 1
-    val rows = (size.height / step).toInt() + 1
-    val slideX = run * 0.45f % step
-    val slideY = run % step
-    for (row in -1..rows) {
-        for (col in -1..cols) {
-            val x = col * step + slideX
-            val y = row * step + slideY
-            // Two slow waves crossed: bands of larger and smaller dots, never a random field.
-            val f = (sin(x / size.width * 3.1f + t * 0.30f) * 0.5f + 0.5f) *
-                (cos(y / size.height * 2.3f - t * 0.18f) * 0.5f + 0.5f)
-            val radius = step * (0.11f + 0.40f * f) * (1f + bass * 0.45f)
-            drawCircle(
-                color = lerp(c.c1, c.c4, f),
-                radius = radius,
-                center = Offset(x, y),
-                alpha = 0.62f + 0.33f * f
-            )
-        }
-    }
-}
 
 /**
  * Rings leaving the cover on the bass.
@@ -649,7 +648,7 @@ private fun DrawScope.ripple(
  * it then picked for the rings was often the very colour that wash is made of, so the rings were
  * drawn in the colour they were drawn onto.
  */
-private fun againstGround(c: Colors, ground: Color): Color {
+internal fun againstGround(c: Colors, ground: Color): Color {
     val groundLight = ground.luminance()
     var best = c.c4
     var bestGap = -1f
@@ -667,75 +666,9 @@ private fun againstGround(c: Colors, ground: Color): Color {
 /** What a translucent wash of [over] actually leaves on [under], for measuring contrast against. */
 private fun washed(under: Color, over: Color, amount: Float): Color = lerp(under, over, amount)
 
-/**
- * Thick glass with a texture in it — the kind you cannot see through properly, where the surface
- * is broken into irregular facets that each bend the light a little differently.
- *
- * It is drawn as a jittered lattice: neighbouring panes share their corners, so there are no gaps
- * between them, and every corner drifts on its own slow wobble. That wobble is the movement —
- * turning a near-uniform blur a couple of degrees a second, which is what this was before, is a
- * change nobody can see.
- */
-private fun DrawScope.texturedGlass(c: Colors, base: Color, t: Float, mids: Float, overCover: Boolean) {
-    if (!overCover) {
-        drawRect(Brush.linearGradient(listOf(c.c0, c.c3, c.c1)))
-    }
-    val cell = size.minDimension / GlassPanes
-    val cols = (size.width / cell).toInt() + 3
-    val rows = (size.height / cell).toInt() + 3
-    val sway = cell * (0.16f + mids * 0.22f)
-    // Over the cover the surface is whatever the photograph is; off it, the wash just painted.
-    val edge = againstGround(c, if (overCover) base else washed(base, c.c3, 0.8f))
-    // One stroke for the whole pass: a fresh Stroke per pane was a few hundred objects a frame.
-    val thinEdge = Stroke(width = 1.2f * density)
-    val thickEdge = Stroke(width = 2.8f * density)
+internal fun fract(v: Float): Float = v - kotlin.math.floor(v)
 
-    fun corner(i: Int, j: Int): Offset {
-        // A stable scatter per lattice point, so the glass keeps its shape while it breathes.
-        val h = fract(sin(i * 12.9898f + j * 78.233f) * 43758.547f)
-        val g = fract(sin(i * 39.3468f + j * 11.135f) * 24634.633f)
-        val wob = sin(t * (0.5f + h * 0.7f) + h * 6.283f) * sway
-        val wobY = cos(t * (0.4f + g * 0.6f) + g * 6.283f) * sway
-        return Offset(
-            (i - 1) * cell + (h - 0.5f) * cell * 0.55f + wob,
-            (j - 1) * cell + (g - 0.5f) * cell * 0.55f + wobY
-        )
-    }
-
-    val pane = Path()
-    for (j in 0 until rows) {
-        for (i in 0 until cols) {
-            val a = corner(i, j)
-            val b = corner(i + 1, j)
-            val d = corner(i + 1, j + 1)
-            val e = corner(i, j + 1)
-            pane.reset()
-            pane.moveTo(a.x, a.y)
-            pane.lineTo(b.x, b.y)
-            pane.lineTo(d.x, d.y)
-            pane.lineTo(e.x, e.y)
-            pane.close()
-            val shade = fract(sin(i * 4.1f + j * 7.7f) * 1371.37f)
-            // Each pane sits at its own depth, so the surface reads as thick and uneven.
-            // The fill is never the edge colour, or a pane's outline vanishes into its face.
-            drawPath(
-                pane,
-                color = if (shade > 0.5f) c.c0 else c.c2,
-                alpha = (if (overCover) 0.12f else 0.20f) + shade * 0.18f
-            )
-            drawPath(
-                pane,
-                color = edge,
-                alpha = 0.18f + shade * 0.28f,
-                style = if (shade > 0.5f) thickEdge else thinEdge
-            )
-        }
-    }
-}
-
-private fun fract(v: Float): Float = v - kotlin.math.floor(v)
-
-private fun DrawScope.blob(color: Color, cx: Float, cy: Float, radius: Float, alpha: Float) {
+internal fun DrawScope.blob(color: Color, cx: Float, cy: Float, radius: Float, alpha: Float) {
     val center = Offset(cx * size.width, cy * size.height)
     drawCircle(
         Brush.radialGradient(
@@ -754,7 +687,7 @@ private fun DrawScope.blob(color: Color, cx: Float, cy: Float, radius: Float, al
  * Mesh gradient: five large blobs, each starting where its colour sits on the cover and wandering
  * on its own Lissajous path (periods of roughly 15–30 s) so the field keeps re-mixing.
  */
-private fun DrawScope.mesh(c: Colors, t: Float, alpha: Float, amplitude: Float) {
+internal fun DrawScope.mesh(c: Colors, t: Float, alpha: Float, amplitude: Float) {
     val r = size.maxDimension * 0.62f
     val a = amplitude
     blob(c.c0, 0.18f + a * sin(t * 0.33f), 0.16f + a * 0.8f * cos(t * 0.27f), r, alpha)
@@ -765,7 +698,7 @@ private fun DrawScope.mesh(c: Colors, t: Float, alpha: Float, amplitude: Float) 
 }
 
 /** A soft diagonal band of light that sweeps across every ~12 s, like light on velvet. */
-private fun DrawScope.sheen(t: Float, tint: Color) {
+internal fun DrawScope.sheen(t: Float, tint: Color) {
     val travel = ((t * 0.085f) % 1f) * 2.4f - 0.7f
     val x = travel * size.width
     drawRect(
@@ -801,12 +734,15 @@ private fun Color.compositeOver(under: Color): Color = Color(
 fun BackdropPreview(
     style: PlayerBackgroundAnimationStyle,
     palette: ArtworkPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The scene's clock, read while drawing: a fixed moment, or one that runs for a live tile. */
+    moment: () -> Float = { PreviewMoment }
 ) {
+    val buffers = remember { SceneBuffers() }
     val scheme = MaterialTheme.colorScheme
     val base = scheme.surface
     val dark = base.luminance() < 0.5f
-    val source = palette.regions.ifEmpty { palette.swatches }
+    val source = palette.backdropColors()
     fun pick(i: Int) = tune(source.getOrElse(i) { source.getOrElse(i % source.size.coerceAtLeast(1)) { palette.seed } }, dark)
     val colors = Colors(pick(0), pick(1), pick(2), pick(3), pick(4))
     fun vividPick(i: Int) = vivid(source.getOrElse(i) { source.getOrElse(i % source.size.coerceAtLeast(1)) { palette.seed } }, dark)
@@ -814,7 +750,7 @@ fun BackdropPreview(
 
     Canvas(modifier.background(base)) {
         // A moment part-way through, so every scene is caught mid-movement rather than at rest.
-        val t = PreviewMoment
+        val t = moment()
         when (style) {
             // The plain one: a photograph out of focus, with no structure of its own. Drawing a
             // mesh here made it look like the two scenes that do have one.
@@ -825,12 +761,17 @@ fun BackdropPreview(
                     end = Offset(size.width, size.height)
                 )
             )
-            // The glass itself, so the tile shows the facets rather than a wash.
-            PlayerBackgroundAnimationStyle.MESH_SPIN -> {
-                drawRect(Brush.linearGradient(listOf(colors.c0, colors.c3)))
-                texturedGlass(drawn, base, t, mids = 0.5f, overCover = false)
-            }
-            PlayerBackgroundAnimationStyle.COMIC -> comicDots(drawn, t, travel = 1.4f, bass = 0.4f)
+            PlayerBackgroundAnimationStyle.MESH_SPIN ->
+                liquidGlass(drawn, t, overCover = false, buffers.glass, buffers.scratch)
+            PlayerBackgroundAnimationStyle.COMIC -> comicPage(drawn, t)
+            PlayerBackgroundAnimationStyle.TIDE ->
+                tide(drawn, base, t, bass = 0.3f, high = 0.3f, buffers.path, buffers.thin(density))
+            PlayerBackgroundAnimationStyle.LAVA ->
+                lavaLamp(drawn, base, t, buffers.lava, buffers.blobs, buffers.scratch)
+            PlayerBackgroundAnimationStyle.ORBITS ->
+                orbits(drawn, base, t, bass = 0.3f, buffers.thin(density), buffers.path, OrbitBalls.Plain)
+            PlayerBackgroundAnimationStyle.STARDUST ->
+                stardust(drawn, base, t, high = 0.4f, buffers.path)
             // One off-centre ring in the tile, so it shows what the beat does.
             PlayerBackgroundAnimationStyle.RIPPLE -> ripple(
                 drawn,
@@ -851,4 +792,10 @@ fun BackdropPreview(
 }
 
 /** Far enough into the scene's clock that nothing is caught at its starting position. */
-private const val PreviewMoment = 2.4f
+internal const val PreviewMoment = 2.4f
+
+/** Keep the scenes shaded even before a cover has supplied its regional colours. */
+private fun ArtworkPalette.backdropColors(): List<Color> = regions.ifEmpty { swatches }.ifEmpty {
+    listOf(seed, lerp(seed, Color.White, 0.3f), lerp(seed, Color.Black, 0.25f),
+        lerp(seed, Color.Black, 0.45f), lerp(seed, Color.White, 0.55f))
+}

@@ -3,6 +3,10 @@ package io.github.roggzuay.ondalune
 import io.github.roggzuay.ondalune.ui.components.IntroArt
 import io.github.roggzuay.ondalune.ui.components.majorMinor
 import io.github.roggzuay.ondalune.ui.components.releaseIntroPages
+import io.github.roggzuay.ondalune.ui.components.newsOf
+import io.github.roggzuay.ondalune.data.model.AlbumHeader
+import io.github.roggzuay.ondalune.data.model.DockStyle
+import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
 import io.github.roggzuay.ondalune.ui.components.whatsNewToShow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,6 +72,32 @@ class WhatsNewTest {
         assertEquals(listOf(IntroArt.REPORT, IntroArt.ICON), pages.map { it.art })
         assertTrue(pages.none { it.youTubeSignIn })
         pages.forEach { assertFalse(it.toString(), (it.title + it.body).contains("YouTube", ignoreCase = true)) }
+    }
+
+    @Test
+    fun theGuideTo25SaysHowToReachEachNewThing() {
+        val pages = releaseIntroPages("2.5")!!
+        assertEquals(
+            listOf(IntroArt.THEMES, IntroArt.REMIX, IntroArt.NAVIGATION, IntroArt.BALL, IntroArt.PAGES, IntroArt.ORBITS, IntroArt.SONGS),
+            pages.map { it.art }
+        )
+        pages.forEach { page ->
+            assertTrue(page.title, page.steps.size in 2..3 && page.steps.all { it.endsWith(".") && it.length < 90 })
+            assertTrue(page.title, page.body.length < 200 && !page.youTubeSignIn)
+        }
+        // The names the steps send people to are the ones on the choices themselves.
+        val words = pages.joinToString(" ") { it.body + it.steps.joinToString(" ") }
+        for (name in listOf(DockStyle.BALL.label, AlbumHeader.BANNER.label, PlayerBackgroundAnimationStyle.ORBITS.label,
+            PlayerBackgroundAnimationStyle.TIDE.label, PlayerBackgroundAnimationStyle.LAVA.label, PlayerBackgroundAnimationStyle.STARDUST.label))
+            assertTrue(name, words.contains(name))
+        // The same in every build, shown once after the update from any older one, and never on a fresh install.
+        assertEquals(releaseIntroPages("2.5", youTube = true), releaseIntroPages("2.5", youTube = false))
+        assertEquals("2.5", whatsNewToShow("2.5.0", lastSeen = "2.3", isUpdate = true)?.version)
+        assertEquals("2.5", whatsNewToShow("2.5.0", lastSeen = "2.2", isUpdate = true)?.version)
+        assertNull(whatsNewToShow("2.5.1", lastSeen = "2.5", isUpdate = true))
+        assertNull(whatsNewToShow("2.5.0", lastSeen = null, isUpdate = false))
+        assertEquals(pages.map { it.title }, newsOf("2.5")?.items)
+        assertNull(newsOf("2.4"))
     }
 
     @Test

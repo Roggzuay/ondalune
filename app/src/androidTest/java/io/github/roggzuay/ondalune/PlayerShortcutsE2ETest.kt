@@ -244,6 +244,8 @@ class PlayerShortcutsE2ETest {
         var player: OndaluneViewModel? = null
         try {
             dao.insertServer(server)
+            // With the clock stopped, scrolling to a song below the fold never ends, so it must be the only one.
+            dao.deleteTracks(server.id, dao.getTrackIdsForServer(server.id))
             dao.insertTracks(listOf(track))
             dao.setActiveServer(server.id)
             val sound = RecipeSound(

@@ -52,9 +52,12 @@ tasks.withType<Test>().configureEach {
     "*LyricsIndexTest", "*LyricsSearchFlowTest", "*LyricSearchScreenTest",
     "*ServerLyricsIndexIntegrationTest", "*LyricsSearchIntroScreenTest",
     "*EngineEqTest", "*SourceFilterTest", "*ServerSaveTest", "*YouTubeMusicSourceIntegrationTest", "*InnerTubeSecurityTest",
-    "*DatabaseMigrationTest", "*RecipeFixturesTest", "*SoundProfileControllerTest", "*BackupTest",
+    "*DatabaseMigrationTest", "*RecipeFixturesTest", "*LookFixturesTest", "*ThemeBackupIntegrationTest", "*ThemeImportIntegrationTest", "*SoundProfileControllerTest", "*BackupTest",
     "*RecipeStorageIntegrationTest", "*OpenSubsonicRecipeTest", "*EffectChainTest", "*LiveRecipeTest",
-    "*EngineLoopTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest"
+    "*EngineLoopTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest",
+    "*ThemeEngineIntegrationTest", "*HeroLayoutIntegrationTest", "*LaunchRevealIntegrationTest", "*NavigationPlacementIntegrationTest",
+    "*RemixIntegrationTest", "*PageControlsIntegrationTest", "*PageRowsIntegrationTest",
+    "*NavigationBallIntegrationTest", "*WholeAppIntegrationTest"
   )
   filter {
     when (providers.gradleProperty("testStage").orNull) {
@@ -77,8 +80,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Bump for every delivered update, including previews. F-Droid reads these literal values.
-    versionCode = 470100
-    versionName = "2.3.1"
+    versionCode = 490000
+    versionName = "2.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
@@ -209,6 +212,7 @@ dependencies {
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
+  androidTestImplementation(libs.androidx.espresso.intents)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)

@@ -152,7 +152,7 @@ object RecipeCodec {
      * JSON characters are accepted: single quotes, comments and the like (which org.json allows, and which could hide
      * a bracket from this scan) make the file invalid.
      */
-    private fun nestingProblem(text: String): String? {
+    internal fun nestingProblem(text: String): String? {
         var depth = 0
         var inString = false
         var i = 0

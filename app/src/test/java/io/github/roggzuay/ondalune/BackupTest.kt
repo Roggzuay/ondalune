@@ -41,6 +41,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class BackupTest {
+    @Test fun themesRoundTripAndOldFilesRemainCompatible() {
+        val text = java.io.File("../themes/schema/fixtures/valid/full.json").readText()
+        val backup = BackupData(createdAt = 1L, appVersion = "test", themes = listOf(text))
+        assertEquals(listOf(text), OndaluneBackup.decode(OndaluneBackup.encode(backup))!!.themes)
+        assertTrue(OndaluneBackup.decode("""{"format":"ondalune-backup","version":2}""")!!.themes.isEmpty())
+    }
+    @Test fun unreadableThemeIsCountedSeparatelyFromSounds() {
+        val good = java.io.File("../themes/schema/fixtures/valid/minimal.json").readText()
+        val newer = org.json.JSONObject(good).put("version", 99).toString()
+        val json = org.json.JSONObject(OndaluneBackup.encode(BackupData(createdAt = 1L, appVersion = "test")))
+            .put("themes", org.json.JSONArray(listOf(good, newer, 7)))
+        val data = OndaluneBackup.decode(json.toString())!!
+        assertEquals(listOf(good), data.themes)
+        assertEquals(2, data.themesSkipped)
+        assertTrue(data.summary().contains("1 theme")); assertTrue(data.summary().contains("2 themes skipped"))
+        val result = io.github.roggzuay.ondalune.ui.viewmodel.RestoreResult(0,0,0,0,emptyList(), themesSkipped = 1)
+        assertTrue(result.message().contains("1 theme skipped"))
+    }
+
     @Test
     fun v2RoundTripKeepsPresetsAndRecipes() = runBlocking {
         val full = io.github.roggzuay.ondalune.data.recipe.RecipeCodec.decode(
@@ -69,6 +88,40 @@ class BackupTest {
 
     @Test fun liveRecipeIsIncludedInBackups() {
         assertTrue(OndaluneBackup.keeps("sound_live"))
+    }
+
+    @Test fun wholeNumbersComeBackAsTheTypeTheyAreReadWith() = runBlocking {
+        prefs.edit().apply {
+            OndaluneBackup.FloatSettings.forEach { putFloat(it, 1f) }
+            OndaluneBackup.LongSettings.forEach { putLong(it, -1L) }
+            putInt("eq_preset_index", 3)
+        }.commit()
+        val text = controller().let { it.encode(it.build()) }
+        prefs.edit().clear().commit()
+        controller().apply(controller().decode(text)!!)
+        OndaluneBackup.FloatSettings.forEach { assertEquals(it, 1f, prefs.getFloat(it, 0f)) }
+        OndaluneBackup.LongSettings.forEach { assertEquals(it, -1L, prefs.getLong(it, 0L)) }
+        assertEquals(3, prefs.getInt("eq_preset_index", 0))
+    }
+
+    @Test fun numbersAnOlderRestoreSavedAsTheWrongTypeArePutRight() {
+        prefs.edit().putInt("dsp_speed", 1).putInt("eq_bass", 0).putInt("filter_only_source", -1)
+            .putFloat("eq_treble", 2.5f).putString("cfg_contrast", "odd").putInt("cfg_page", 4).commit()
+        OndaluneBackup.repairNumbers(prefs)
+        assertEquals(1f, prefs.getFloat("dsp_speed", 0f))
+        assertEquals(0f, prefs.getFloat("eq_bass", 9f))
+        assertEquals(-1L, prefs.getLong("filter_only_source", 0L))
+        assertEquals(2.5f, prefs.getFloat("eq_treble", 0f))
+        assertEquals("odd", prefs.getString("cfg_contrast", null))
+        assertEquals(4, prefs.getInt("cfg_page", 0))
+    }
+
+    /** A new float or long setting has to be named in OndaluneBackup, or a restore breaks it. */
+    @Test fun everyFloatAndLongSettingIsNamed() {
+        val sources = java.io.File("src/main/java").walkTopDown().filter { it.extension == "kt" }.map { it.readText() }.toList()
+        fun keys(call: String) = sources.flatMap { Regex("""\.$call\("([a-z_]+)"""").findAll(it).map { m -> m.groupValues[1] } }.filter(OndaluneBackup::keeps).toSet()
+        assertEquals(OndaluneBackup.FloatSettings, keys("putFloat"))
+        assertEquals(OndaluneBackup.LongSettings, keys("putLong"))
     }
 
     @Test fun restoringLegacySettingsDoesNotLeaveANewerLiveRecipeInForce() = runBlocking {

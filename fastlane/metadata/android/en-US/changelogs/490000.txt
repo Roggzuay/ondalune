@@ -1,0 +1,7 @@
+- Six themes, your own saved looks, and Remix to spin a new one
+- Navigation bar icons in any order, and Ball: a glass ball that rolls out into the bar
+- Artist portraits and Banner album covers run up to the top
+- Orbits shows the covers of the next three songs, with Tide, Lava lamp and Stardust new too
+- Customize album, artist, Library and Home pages, song rows, taps and swipes
+- A guide shows where it all is
+- Fixed: a crash after restoring a backup; a swipe acts once

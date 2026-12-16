@@ -1,5 +1,6 @@
 package io.github.roggzuay.ondalune.ui.components
 
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +52,7 @@ import androidx.compose.ui.unit.dp
 import io.github.roggzuay.ondalune.data.model.SubsonicTrack
 import io.github.roggzuay.ondalune.data.model.LibrarySortOption
 import io.github.roggzuay.ondalune.data.model.LibraryViewMode
-import io.github.roggzuay.ondalune.ui.theme.ArtShape
+import io.github.roggzuay.ondalune.data.model.ArtShape
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
 import io.github.roggzuay.ondalune.ui.theme.cornerShape
 
@@ -110,7 +111,7 @@ private fun LazyListScope.entryGrid(
     cell: @Composable androidx.compose.foundation.layout.RowScope.(CollectionEntry) -> Unit
 ) {
     items(entries.chunked(columns), key = { row -> "${prefix}_${row.first().key}" }, contentType = { "entry_grid_$prefix" }) { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (columns > 2) 10.dp else 14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy((if (columns > 2) 10.dp else 14.dp) * LocalStyleSpec.current.pages.library.spacing.factor)) {
             row.forEach { cell(it) }
             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
@@ -182,7 +183,7 @@ private fun CompactEntryRow(entry: CollectionEntry) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            Text(
+            if (entry.subtitle.isNotBlank()) Text(
                 text = "  ·  ${entry.subtitle}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -215,7 +216,7 @@ private fun DetailedEntryRow(entry: CollectionEntry) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
+                if (entry.subtitle.isNotBlank()) Text(
                     entry.subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -246,7 +247,7 @@ private fun EntryTile(entry: CollectionEntry, modifier: Modifier) {
         modifier = modifier.testTag("entry_tile_${entry.key}")
     ) {
         Column(
-            horizontalAlignment = if (entry.round) Alignment.CenterHorizontally else Alignment.Start,
+            horizontalAlignment = if (entry.round || LocalStyleSpec.current.pages.lists.centreTiles) Alignment.CenterHorizontally else Alignment.Start,
             modifier = Modifier.padding(bottom = 8.dp)
         ) {
             EntryArt(entry, Modifier.fillMaxWidth().aspectRatio(1f))
@@ -272,14 +273,15 @@ private fun EntryCard(entry: CollectionEntry, modifier: Modifier) {
         cornerRadius = 26.dp,
         modifier = modifier.testTag("entry_card_${entry.key}")
     ) {
-        Column(Modifier.padding(10.dp)) {
+        val centred = LocalStyleSpec.current.pages.lists.centreTiles
+        Column(Modifier.padding(10.dp), horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start) {
             Box(contentAlignment = Alignment.BottomEnd) {
                 EntryArt(entry, Modifier.fillMaxWidth().aspectRatio(1f))
                 entry.onPlay?.let { Box(Modifier.padding(8.dp)) { PlayChip(it, 46, filled = true) } }
             }
             Spacer(Modifier.height(10.dp))
             Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
+            if (entry.subtitle.isNotBlank()) Text(
                 entry.subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -310,7 +312,9 @@ fun ViewModeMenuButton(
     ascending: Boolean = true,
     onSetSortOption: (LibrarySortOption) -> Unit = {},
     onToggleSortDirection: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Opens the page's own options. */
+    onCustomize: (() -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -428,6 +432,17 @@ fun ViewModeMenuButton(
                                 }
                             }
                         }
+                    }
+                }
+                if (onCustomize != null) SpringPressableSurface(
+                    onClick = { open = false; onCustomize() },
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("library_customize_button")
+                ) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Customize this page", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

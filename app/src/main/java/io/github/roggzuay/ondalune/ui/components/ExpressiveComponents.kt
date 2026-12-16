@@ -2,9 +2,17 @@
 
 package io.github.roggzuay.ondalune.ui.components
 
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import io.github.roggzuay.ondalune.data.model.NavLabels
+import androidx.compose.ui.semantics.contentDescription
 import io.github.roggzuay.ondalune.ui.theme.ArtworkPaletteCache
 import android.os.Build
+import io.github.roggzuay.ondalune.data.model.NavigationLayout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.ui.draw.shadow
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.HazeTint
@@ -21,7 +29,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import io.github.roggzuay.ondalune.ui.theme.LocalCornerScale
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
-import io.github.roggzuay.ondalune.ui.theme.ArtShape
+import io.github.roggzuay.ondalune.data.model.ArtShape
 import io.github.roggzuay.ondalune.ui.theme.artShape
 import io.github.roggzuay.ondalune.ui.theme.cornerShape
 import androidx.compose.runtime.State
@@ -484,7 +492,10 @@ fun <T> ExpressiveNavigationDock(
     dockStyle: DockStyle,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    navigationLayout: NavigationLayout = NavigationLayout.Default,
+    ballState: NavigationBallState = remember { NavigationBallState() },
+    itemKey: (T) -> String = { it.toString().lowercase() }
 ) {
     val floating = dockStyle != DockStyle.STATIC
     val pill = RoundedCornerShape(percent = 50)
@@ -495,12 +506,22 @@ fun <T> ExpressiveNavigationDock(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))
         ) {
-        DockItems(
+        if (dockStyle == DockStyle.BALL) NavigationBall(
+            items = items,
+            selectedId = selectedId,
+            onSelect = onSelect,
+            state = ballState,
+            hazeState = hazeState,
+            navigationLayout = navigationLayout,
+            itemKey = itemKey
+        ) else DockItems(
             items = items,
             selectedId = selectedId,
             onSelect = onSelect,
             hazeState = hazeState,
             compact = floating,
+            navigationLayout = navigationLayout,
+            itemKey = itemKey,
             modifier = if (floating) {
                 // Floating: a slim frosted pill that blurs whatever scrolls behind it, as wide as
                 // the mini player above it.
@@ -512,13 +533,14 @@ fun <T> ExpressiveNavigationDock(
                     .shadow(10.dp, pill, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.4f))
                     .frosted(hazeState, pill)
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), pill)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    // Six icons need the room on a narrow phone to stay easy to hit.
+                    .padding(horizontal = if (items.size > 5) 2.dp else 6.dp, vertical = 4.dp)
             } else {
                 // Standard is transparent: the bar sits on the page itself instead of a tinted band.
                 Modifier
                     .fillMaxWidth()
                     .height(80.dp)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .padding(horizontal = if (items.size > 5) 2.dp else 8.dp, vertical = 8.dp)
             }
         )
         }
@@ -531,32 +553,43 @@ fun <T> ExpressiveNavigationDock(
  * the bar through a lighter blur; letting go opens the tab under it.
  */
 @Composable
-private fun <T> DockItems(
+internal fun <T> DockItems(
     items: List<ExpressiveNavItem<T>>,
     selectedId: T,
     onSelect: (T) -> Unit,
     hazeState: HazeState?,
     compact: Boolean,
-    modifier: Modifier
+    navigationLayout: NavigationLayout,
+    itemKey: (T) -> String,
+    modifier: Modifier,
+    /** Dresses each tab from where its middle stands and whether it is the open one. */
+    reveal: (GraphicsLayerScope.(center: Float, selected: Boolean) -> Unit)? = null
 ) {
     val hapticManager = LocalHapticFeedbackManager.current ?: rememberHapticFeedbackManager()
     val scope = rememberCoroutineScope()
     val itemShape = RoundedCornerShape(18.dp)
     var widthPx by remember { mutableIntStateOf(0) }
-    val slotPx = if (items.isEmpty()) 0f else widthPx / items.size.toFloat()
+    val slots = navigationLayout.slots(widthPx.toFloat())
     // Lens centre in px while it's out, its fade/grow, and the tab it's over.
     val lensX = remember { Animatable(0f) }
     val lensShown = remember { Animatable(0f) }
     var lensIndex by remember { mutableStateOf<Int?>(null) }
     val currentItems by rememberUpdatedState(items)
+    val currentLayout by rememberUpdatedState(navigationLayout)
+    val currentKey by rememberUpdatedState(itemKey)
     val currentOnSelect by rememberUpdatedState(onSelect)
 
     Box(
         modifier
             .onSizeChanged { widthPx = it.width }
             .pointerInput(Unit) {
-                fun indexAt(x: Float) = (x / (size.width / currentItems.size.toFloat())).toInt().coerceIn(0, currentItems.lastIndex)
-                fun centreOf(i: Int) = (i + 0.5f) * size.width / currentItems.size
+                fun currentSlots() = currentLayout.slots(size.width.toFloat())
+                fun indexAt(x: Float): Int {
+                    val slots = currentSlots()
+                    val id = slots[NavigationLayout.indexAt(x, size.width.toFloat(), slots.size)].id
+                    return currentItems.indexOfFirst { currentKey(it.id) == id }.coerceAtLeast(0)
+                }
+                fun centreOf(i: Int) = currentSlots().first { it.id == currentKey(currentItems[i].id) }.center
                 detectDragGesturesAfterLongPress(
                     onDragStart = { start ->
                         val i = indexAt(start.x)
@@ -567,7 +600,7 @@ private fun <T> DockItems(
                     },
                     onDrag = { change, drag ->
                         change.consume()
-                        val half = size.width / currentItems.size / 2f
+                        val half = currentSlots().first().width / 2f
                         val x = (lensX.value + drag.x).coerceIn(half, size.width - half)
                         scope.launch { lensX.snapTo(x) }
                         val i = indexAt(x)
@@ -591,13 +624,16 @@ private fun <T> DockItems(
                 )
             }
     ) {
-        if (lensIndex != null && slotPx > 0f) {
+        val lensSlot = lensIndex?.let { index -> slots.firstOrNull { it.id == itemKey(items[index].id) } }
+        if (lensSlot != null && lensSlot.width > 0f) {
             val density = LocalDensity.current
-            val lensWidth = with(density) { slotPx.toDp() } - 4.dp
+            val lensWidth = with(density) { lensSlot.width.toDp() } - 4.dp
             Box(
                 Modifier
-                    .offset { IntOffset((lensX.value - slotPx / 2f + 2.dp.toPx()).roundToInt(), 0) }
+                    .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset((lensX.value - lensSlot.width / 2f + 2.dp.toPx()).roundToInt(), 0) }
                     .width(lensWidth)
+                    .testTag("navigation_slide_lens")
                     .fillMaxHeight()
                     .graphicsLayer {
                         val t = lensShown.value
@@ -608,8 +644,10 @@ private fun <T> DockItems(
                     .glassLens(hazeState, itemShape)
             )
         }
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            items.forEachIndexed { index, item ->
+        NavigationButtonLayout(navigationLayout, Modifier.fillMaxSize()) { id ->
+            val index = items.indexOfFirst { itemKey(it.id) == id }
+            if (index >= 0) {
+                val item = items[index]
                 val selected = item.id == selectedId
                 val underLens = index == lensIndex
                 val indicatorWidth by animateDpAsState(
@@ -629,18 +667,31 @@ private fun <T> DockItems(
                     label = "dockMagnify"
                 )
                 val tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                val labelled = when (LocalStyleSpec.current.pages.nav.labels) {
+                    NavLabels.ALWAYS -> true
+                    NavLabels.SELECTED -> selected
+                    NavLabels.NEVER -> false
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .fillMaxSize()
+                        .then(
+                            if (reveal == null) Modifier
+                            else Modifier.graphicsLayer { reveal(slots.firstOrNull { it.id == id }?.center ?: 0f, selected) }
+                        )
                         .clip(itemShape)
                         .clickable {
                             hapticManager.performSubtleTick()
                             onSelect(item.id)
                         }
                         .testTag(item.testTag)
+                        .semantics {
+                            role = Role.Tab
+                            this.selected = selected
+                            if (!labelled) contentDescription = item.label
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -657,8 +708,8 @@ private fun <T> DockItems(
                             modifier = Modifier.size(if (compact) 21.dp else 24.dp)
                         )
                     }
-                    if (!compact) Spacer(Modifier.height(4.dp))
-                    Text(
+                    if (!compact && labelled) Spacer(Modifier.height(4.dp))
+                    if (labelled) Text(
                         text = item.label,
                         style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
@@ -699,6 +750,16 @@ private fun Modifier.glassLens(hazeState: HazeState?, shape: Shape): Modifier {
     return glass.border(1.dp, rim, shape)
 }
 
+/** The glass of the bars at [transparency]: 0 is solid, 40 is [usual], 100 has no tint at all. */
+internal fun barAlpha(usual: Float, transparency: Int): Float {
+    val t = transparency.coerceIn(0, 100)
+    return if (t <= 40) 1f + (usual - 1f) * (t / 40f) else usual * (1f - (t - 40) / 60f)
+}
+
+/** A clearer bar also blurs less, but never so little that its icons sit on sharp text. */
+internal fun barBlur(usual: Dp, transparency: Int): Dp =
+    if (transparency <= 40) usual else usual * (1f - 0.65f * (transparency.coerceAtMost(100) - 40) / 60f)
+
 /**
  * Frosted glass: a live blur of the content behind (Android 12+) under a light tint of the
  * surface colour. Without blur support it falls back to a mostly opaque surface.
@@ -706,6 +767,7 @@ private fun Modifier.glassLens(hazeState: HazeState?, shape: Shape): Modifier {
 @Composable
 fun Modifier.frosted(hazeState: HazeState?, shape: Shape): Modifier {
     val surface = MaterialTheme.colorScheme.surfaceContainerHigh
+    val clear = LocalStyleSpec.current.pages.nav.transparency
     return if (hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         this
             .clip(shape)
@@ -713,13 +775,13 @@ fun Modifier.frosted(hazeState: HazeState?, shape: Shape): Modifier {
                 state = hazeState,
                 style = HazeStyle(
                     backgroundColor = MaterialTheme.colorScheme.surface,
-                    tint = HazeTint(surface.copy(alpha = 0.62f)),
-                    blurRadius = 26.dp,
+                    tint = HazeTint(surface.copy(alpha = barAlpha(0.62f, clear))),
+                    blurRadius = barBlur(26.dp, clear),
                     noiseFactor = 0.04f
                 )
             )
     } else {
-        this.clip(shape).background(surface.copy(alpha = 0.96f))
+        this.clip(shape).background(surface.copy(alpha = barAlpha(0.96f, clear)))
     }
 }
 
@@ -733,14 +795,15 @@ fun Modifier.frosted(hazeState: HazeState?, shape: Shape): Modifier {
 @Composable
 fun Modifier.blendedBar(hazeState: HazeState?): Modifier {
     val scheme = MaterialTheme.colorScheme
+    val clear = LocalStyleSpec.current.pages.nav.transparency
     return if (hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         this
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(
                     backgroundColor = scheme.surface,
-                    tint = HazeTint(scheme.surfaceContainer.copy(alpha = 0.55f)),
-                    blurRadius = 18.dp,
+                    tint = HazeTint(scheme.surfaceContainer.copy(alpha = barAlpha(0.55f, clear))),
+                    blurRadius = barBlur(18.dp, clear),
                     noiseFactor = 0f
                 )
             )
@@ -756,8 +819,8 @@ fun Modifier.blendedBar(hazeState: HazeState?): Modifier {
         this.background(
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.3f to page.copy(alpha = 0.55f),
-                0.55f to page.copy(alpha = 0.9f),
+                0.3f to page.copy(alpha = barAlpha(0.55f, clear)),
+                0.55f to page.copy(alpha = barAlpha(0.9f, clear)),
                 1f to page
             )
         )

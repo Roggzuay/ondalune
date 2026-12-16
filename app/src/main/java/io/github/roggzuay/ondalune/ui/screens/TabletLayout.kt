@@ -1,5 +1,10 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import io.github.roggzuay.ondalune.data.model.NavigationLayout
+import io.github.roggzuay.ondalune.ui.components.ExpressiveNavItem
+import io.github.roggzuay.ondalune.ui.components.NavigationEntries
 import io.github.roggzuay.ondalune.ui.components.MotionArtworkInfoSheet
 import io.github.roggzuay.ondalune.ui.components.MotionCover
 import androidx.compose.runtime.setValue
@@ -59,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -66,11 +72,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.layout
 import io.github.roggzuay.ondalune.ui.theme.cornerShape
-import io.github.roggzuay.ondalune.ui.viewmodel.PrimaryDestination
 
 /**
  * Tablet width (a tablet in either orientation, a foldable opened flat): the app gets a labelled
@@ -83,46 +89,47 @@ fun isTabletWidth(): Boolean = LocalConfiguration.current.screenWidthDp >= Table
 const val TabletMinWidthDp = 840
 
 /**
- * Tablet sidebar: the five tabs with their names, the current one held in a filled pill, and
+ * Tablet sidebar: the bar's destinations, in the same order, with their names, the current one held in a filled pill, and
  * Settings apart at the bottom. Replaces the phone's bottom dock and the narrow icon rail.
- * Swiping it left (or the button at its top) folds it to icons only, giving the page more room;
- * swiping right opens it again. The tabs never disappear.
+ * Swiping it towards its edge (or the button at its top) folds it to icons only, giving the page
+ * more room; swiping back opens it again. The tabs never disappear.
  */
 @Composable
 internal fun TabletSidebar(
-    destinations: List<PrimaryDestination>,
-    current: PrimaryDestination,
-    icon: (PrimaryDestination, Boolean) -> ImageVector,
-    onOpen: (PrimaryDestination) -> Unit,
+    entries: List<ExpressiveNavItem<String>>,
+    current: String,
+    onOpen: (String) -> Unit,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** Room for a top bar that is hidden right now, so the tabs never move. */
-    topGap: () -> Dp = { 0.dp }
+    topGap: () -> Dp = { 0.dp },
+    /** It stands at the end of the row, so it clears that edge and folds towards it. */
+    onRight: Boolean = false
 ) {
     val width by animateDpAsState(if (expanded) 232.dp else 88.dp, label = "sidebarWidth")
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     val setExpanded by rememberUpdatedState(onExpandedChange)
     val isExpanded by rememberUpdatedState(expanded)
+    val edge = if (onRight != (LocalLayoutDirection.current == LayoutDirection.Rtl)) 1f else -1f
     Column(
         modifier
             .width(width)
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             // Laid out under the top bar, so only the side and bottom insets apply.
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only((if (onRight) WindowInsetsSides.End else WindowInsetsSides.Start) + WindowInsetsSides.Bottom))
             .layout { measurable, constraints ->
                 val gap = topGap().roundToPx()
                 val placeable = measurable.measure(constraints.offset(vertical = -gap))
                 layout(placeable.width, placeable.height + gap) { placeable.place(0, gap) }
             }
-            .pointerInput(Unit) {
+            .pointerInput(edge) {
                 var dragged = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { dragged = 0f },
                     onDragEnd = {
-                        if (dragged < -threshold && isExpanded) setExpanded(false)
-                        if (dragged > threshold && !isExpanded) setExpanded(true)
+                        if (dragged * edge > threshold && isExpanded) setExpanded(false)
+                        if (dragged * edge < -threshold && !isExpanded) setExpanded(true)
                     }
                 ) { change, amount ->
                     change.consume()
@@ -145,12 +152,16 @@ internal fun TabletSidebar(
             )
         }
         Spacer(Modifier.height(4.dp))
-        destinations.forEach { dest ->
-            SidebarRow(dest.label, icon(dest, dest == current), dest == current, expanded, "sidebar_${dest.route}") { onOpen(dest) }
+        @Composable
+        fun row(entry: ExpressiveNavItem<String>) {
+            val selected = entry.id == current
+            SidebarRow(entry.label, if (selected) entry.selectedIcon else entry.unselectedIcon, selected, expanded, "sidebar_${entry.id}") { onOpen(entry.id) }
         }
-        Spacer(Modifier.weight(1f))
-        val settings = PrimaryDestination.SETTINGS
-        SidebarRow(settings.label, icon(settings, current == settings), current == settings, expanded, "sidebar_settings") { onOpen(settings) }
+        // Settings keeps its place at the foot, whether or not the bar shows it.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            entries.forEach { if (it.id != NavigationLayout.Settings) row(it) }
+        }
+        row(NavigationEntries.getValue(NavigationLayout.Settings))
         Spacer(Modifier.height(12.dp))
     }
 }

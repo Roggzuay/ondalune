@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import io.github.roggzuay.ondalune.ui.theme.LocalArtworkPalette
 import io.github.roggzuay.ondalune.ui.theme.LocalSongScheme
 import io.github.roggzuay.ondalune.ui.components.PlayerBackdrop
+import io.github.roggzuay.ondalune.ui.components.upcomingTracks
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -715,6 +716,7 @@ fun NowPlayingStudioOverlay(
                     style = backgroundAnimationStyle,
                     isPlaying = isPlaying,
                     playbackSpeed = speedPitchState.speed,
+                    upcoming = remember(queue, track.id, repeatMode) { upcomingTracks(queue, track, repeatMode) },
                     readLevels = readAudioLevels,
                     onWantLevels = onWantAudioLevels
                 )

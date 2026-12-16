@@ -1,5 +1,8 @@
 package io.github.roggzuay.ondalune.ui.viewmodel
 
+import io.github.roggzuay.ondalune.data.look.LookCodec
+import io.github.roggzuay.ondalune.data.look.LookResult
+import io.github.roggzuay.ondalune.data.look.SaveResult
 import android.content.SharedPreferences
 import io.github.roggzuay.ondalune.data.backup.BackupData
 import io.github.roggzuay.ondalune.data.backup.OndaluneBackup
@@ -24,7 +27,8 @@ class BackupController(
     private val dao: OndaluneDao,
     private val appVersion: String,
     private val presets: SavedPresetDao,
-    private val now: () -> Long = { System.currentTimeMillis() }
+    private val now: () -> Long = { System.currentTimeMillis() },
+    private val themes: io.github.roggzuay.ondalune.data.look.LookRepository? = null
 ) {
     /**
      * The name a server travels under in a backup file.
@@ -57,6 +61,7 @@ class BackupController(
             keys[override.serverId]?.let { PortableEdit.of(override, it) }
         }
         return BackupData(
+            themes = themes?.list()?.map(LookCodec::encode).orEmpty(),
             createdAt = now(),
             appVersion = appVersion,
             settings = OndaluneBackup.settingsFrom(prefs.all),
@@ -82,8 +87,8 @@ class BackupController(
         val editor = prefs.edit()
         if ("dsp_recipe" !in data.settings) editor.remove("dsp_recipe")
         if ("sound_live" !in data.settings) editor.remove("sound_live")
-        data.settings.forEach { (key, value) ->
-            when (value) {
+        data.settings.forEach { (key, saved) ->
+            when (val value = OndaluneBackup.typed(key, saved)) {
                 is Boolean -> editor.putBoolean(key, value)
                 is Int -> editor.putInt(key, value)
                 is Long -> editor.putLong(key, value)
@@ -141,7 +146,17 @@ class BackupController(
             }
         }
 
+        var savedThemes = 0
+        var skippedThemes = data.themesSkipped
+        for (raw in data.themes) {
+            val result = LookCodec.decode(raw)
+            // A theme that can't be written (a full phone) is counted, not allowed to fail a restore half done.
+            val saved = result is LookResult.Ok && runCatching { themes?.save(result.look) }.getOrNull() == SaveResult.Saved
+            if (saved) savedThemes++ else skippedThemes++
+        }
         return RestoreResult(
+            themes = savedThemes,
+            themesSkipped = skippedThemes,
             settings = data.settings.size,
             soundProfiles = profiles,
             trackEdits = edits,
@@ -201,7 +216,9 @@ data class RestoreResult(
     val presets: Int = 0,
     val rememberedLoops: Int = 0,
     /** Saved sounds and presets in the file that could not be read, so were left out. */
-    val unreadable: Int = 0
+    val unreadable: Int = 0,
+    val themes: Int = 0,
+    val themesSkipped: Int = 0
 ) {
     fun message(): String {
         val parts = mutableListOf<String>()
@@ -210,8 +227,10 @@ data class RestoreResult(
         if (presets > 0) parts += countOf(presets, "preset")
         if (trackEdits > 0) parts += countOf(trackEdits, "corrected song")
         if (rememberedLoops > 0) parts += countOf(rememberedLoops, "remembered loop")
+        if (themes > 0) parts += countOf(themes, "theme")
         val put = if (parts.isEmpty()) "Nothing to put back" else "Put back ${parts.joinToString(", ")}"
-        val unread = if (unreadable == 0) "" else ". ${countOf(unreadable, "saved sound")} skipped: couldn't be read"
+        val unread = (if (unreadable == 0) "" else ". ${countOf(unreadable, "saved sound")} skipped: couldn't be read") +
+            (if (themesSkipped == 0) "" else ". ${countOf(themesSkipped, "theme")} skipped")
         if (skipped == 0) return if (unread.isEmpty()) put else "$put$unread."
         val servers = if (missingServers.size == 1) "a server" else "${missingServers.size} servers"
         return "$put$unread. Left $skipped for $servers you haven't added here."

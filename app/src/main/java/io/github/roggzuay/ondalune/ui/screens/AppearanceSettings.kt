@@ -1,5 +1,14 @@
 package io.github.roggzuay.ondalune.ui.screens
 
+import androidx.compose.foundation.shape.CircleShape
+import io.github.roggzuay.ondalune.data.model.ArtistPart
+import io.github.roggzuay.ondalune.ui.screens.appearance.LocalPageEditor
+import io.github.roggzuay.ondalune.ui.screens.appearance.SongRowControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.NavigationControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.LibraryPageControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.AlbumPageControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.ArtistPageControls
+import io.github.roggzuay.ondalune.ui.screens.appearance.GestureControls
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -39,27 +48,52 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.roggzuay.ondalune.data.model.AppColorSource
+import io.github.roggzuay.ondalune.data.model.ArtShape
+import io.github.roggzuay.ondalune.data.model.MotionStyle
+import io.github.roggzuay.ondalune.data.model.NowPlayingRow
+import io.github.roggzuay.ondalune.data.model.ThemePalette
+import io.github.roggzuay.ondalune.ui.screens.appearance.ArtShapeTiles
+import io.github.roggzuay.ondalune.ui.screens.appearance.ColourPickerSheet
+import io.github.roggzuay.ondalune.ui.screens.appearance.ContrastSlider
+import io.github.roggzuay.ondalune.ui.screens.appearance.MotionTiles
+import io.github.roggzuay.ondalune.ui.screens.appearance.NowPlayingRowTiles
+import io.github.roggzuay.ondalune.ui.screens.appearance.PaletteStyleTiles
+import io.github.roggzuay.ondalune.ui.theme.buildOndaluneColorScheme
+import io.github.roggzuay.ondalune.ui.theme.parseHexColor
+import io.github.roggzuay.ondalune.ui.viewmodel.SettingsStore
 import io.github.roggzuay.ondalune.data.model.AppFont
 import io.github.roggzuay.ondalune.data.model.AppThemeMode
 import io.github.roggzuay.ondalune.data.model.CornerStylePreset
 import io.github.roggzuay.ondalune.data.model.DockStyle
+import io.github.roggzuay.ondalune.data.model.NavigationLayout
+import io.github.roggzuay.ondalune.ui.screens.appearance.NavigationLayoutEditor
 import androidx.compose.ui.draw.clip
 import io.github.roggzuay.ondalune.data.model.PlayerBackgroundAnimationStyle
 import io.github.roggzuay.ondalune.ui.components.BackdropPreview
 import io.github.roggzuay.ondalune.ui.theme.LocalArtworkPalette
+import io.github.roggzuay.ondalune.data.model.HeroLayout
+import io.github.roggzuay.ondalune.data.model.HeroShapeSet
+import io.github.roggzuay.ondalune.data.model.HeroVariety
 import io.github.roggzuay.ondalune.data.model.HomeSection
+import io.github.roggzuay.ondalune.ui.screens.hero.HeroStyleControls
+import io.github.roggzuay.ondalune.ui.viewmodel.HomeShelves
 import io.github.roggzuay.ondalune.data.model.PlayerCustomizationSettings
 import io.github.roggzuay.ondalune.ui.components.SpringPressableSurface
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
@@ -161,7 +195,7 @@ private fun PlayerBackgroundTiles(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelect(style) }
+                            .selectable(style == selected, role = Role.RadioButton) { onSelect(style) }
                     ) {
                         BackdropPreview(
                             style = style,
@@ -178,7 +212,7 @@ private fun PlayerBackgroundTiles(
 }
 
 @Composable
-private fun ChoiceTile(
+internal fun ChoiceTile(
     label: String,
     selected: Boolean,
     testTag: String,
@@ -305,72 +339,143 @@ private fun ThemeModeTiles(selected: AppThemeMode, onSelect: (AppThemeMode) -> U
     }
 }
 
-/** Where the app's colours come from: the playing cover, or one steady palette. */
+/** Where the app's colours come from: the playing cover, one steady palette, or a colour of your own. */
 @Composable
-private fun ColorSourceChoice(selected: AppColorSource, onSelect: (AppColorSource) -> Unit) {
+private fun ColorSourceChoice(selected: AppColorSource, seedHex: String, onSelect: (AppColorSource) -> Unit) {
+    val context = LocalContext.current
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val cover = LocalArtworkPalette.current
+    val steady = remember(isDark) { buildOndaluneColorScheme(context, null, isDark, isAmoled = false).primary }
+    val own = remember(seedHex) { parseHexColor(seedHex, cover.seed) }
+
+    @Composable
+    fun tile(source: AppColorSource, modifier: Modifier) {
+        ColorSourceTile(
+            source = source,
+            // Each in its own colours, whichever one is in use.
+            colors = when (source) {
+                AppColorSource.COVER -> cover.swatches.take(3).ifEmpty { listOf(cover.seed) }
+                AppColorSource.SOLID -> listOf(steady)
+                AppColorSource.CUSTOM -> listOf(own)
+            },
+            isSelected = selected == source,
+            onClick = { onSelect(source) },
+            modifier = modifier
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tile(AppColorSource.COVER, Modifier.weight(1f))
+            tile(AppColorSource.SOLID, Modifier.weight(1f))
+        }
+        tile(AppColorSource.CUSTOM, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ColorSourceTile(
+    source: AppColorSource,
+    colors: List<Color>,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    SpringPressableSurface(
+        onClick = onClick,
+        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        cornerRadius = 18.dp,
+        modifier = modifier.testTag("color_source_${source.name.lowercase()}")
     ) {
-        AppColorSource.entries.forEach { source ->
-            val isSelected = selected == source
-            SpringPressableSurface(
-                onClick = { onSelect(source) },
-                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                cornerRadius = 18.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("color_source_${source.name.lowercase()}")
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(26.dp)
-                            .background(
-                                if (source == AppColorSource.COVER) {
-                                    // A cover's colours running across the page.
-                                    Brush.horizontalGradient(
-                                        listOf(scheme.primary, scheme.tertiary, scheme.secondary)
-                                    )
-                                } else {
-                                    Brush.horizontalGradient(listOf(scheme.primary, scheme.primary))
-                                },
-                                RoundedCornerShape(9.dp)
-                            )
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .background(
+                        Brush.horizontalGradient(if (colors.size > 1) colors else colors + colors),
+                        RoundedCornerShape(9.dp)
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = source.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = source.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalContentColor.current.copy(alpha = 0.78f)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = source.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
+            Text(
+                text = source.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalContentColor.current.copy(alpha = 0.78f)
+            )
         }
     }
 }
 
-/** The two bar styles, each drawn as the bar it produces rather than named in a box. */
+/** The colour controls: where the colours come from, the palette made from them, and its contrast. */
+@Composable
+private fun ColourControls(
+    settings: PlayerCustomizationSettings,
+    onSetAppColorSource: (AppColorSource) -> Unit,
+    look: LookActions
+) {
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    val seedHex = if (settings.appColorSource == AppColorSource.CUSTOM) settings.colorSeedHex else LocalArtworkPalette.current.seedHex
+
+    GroupLabel("Where the colours come from")
+    ColorSourceChoice(selected = settings.appColorSource, seedHex = settings.colorSeedHex) { source ->
+        if (source == AppColorSource.CUSTOM) pickerOpen = true else onSetAppColorSource(source)
+    }
+    GroupLabel("Palette")
+    PaletteStyleTiles(
+        selected = settings.paletteStyle,
+        seedHex = seedHex,
+        isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+        onSelect = look.setPaletteStyle
+    )
+    GroupLabel("Contrast")
+    ContrastSlider(value = settings.contrast, onChange = look.setContrast)
+    Text(
+        text = "Shapes the colours made from your colour and from covers. Your phone's own colours stay as they are.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (pickerOpen) {
+        ColourPickerSheet(
+            initialHex = settings.colorSeedHex,
+            onPick = {
+                look.setColorSeed(it)
+                pickerOpen = false
+            },
+            onDismiss = { pickerOpen = false },
+            palette = settings.paletteStyle,
+            contrast = settings.contrast
+        )
+    }
+}
+
+@Composable
+internal fun GroupLabel(text: String) = Text(
+    text = text,
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary
+)
+
+/** The bar styles, each drawn as the bar it produces rather than named in a box. */
 @Composable
 private fun DockStyleTiles(selected: DockStyle, onSelect: (DockStyle) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -427,6 +532,16 @@ private fun DockStyleTiles(selected: DockStyle, onSelect: (DockStyle) -> Unit) {
                                         .background(scheme.surfaceContainerHighest, RoundedCornerShape(6.dp))
                                 )
                             }
+                        } else if (style == DockStyle.BALL) {
+                            // The mini player with the ball beside it.
+                            Row(
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(Modifier.weight(1f).height(11.dp).background(scheme.surfaceContainerHighest, RoundedCornerShape(6.dp)))
+                                Box(Modifier.size(16.dp).background(scheme.secondaryContainer, CircleShape))
+                            }
                         } else {
                             // One blended slab running edge to edge, the page fading under it.
                             Box(
@@ -462,14 +577,11 @@ private fun DockStyleTiles(selected: DockStyle, onSelect: (DockStyle) -> Unit) {
                             )
                         }
                     }
-                    Text(
-                        text = style.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalContentColor.current.copy(alpha = 0.78f)
-                    )
                 }
             }
         }
+    }
+    Text(selected.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -533,6 +645,64 @@ private fun HomeLayoutGroup(
  * Every setting here is the same state and the same callback as before: this is how they are
  * presented, not what they do.
  */
+/** What the look controls change. Each reports one choice, which the settings store keeps. */
+class LookActions(
+    val setColorSeed: (String) -> Unit = {},
+    val setPaletteStyle: (ThemePalette) -> Unit = {},
+    val setContrast: (Float) -> Unit = {},
+    val setArtShape: (ArtShape) -> Unit = {},
+    val setRowArtShape: (ArtShape) -> Unit = {},
+    val setArtBorder: (Boolean) -> Unit = {},
+    val setStandardShapes: (Boolean) -> Unit = {},
+    val setCardRows: (Boolean) -> Unit = {},
+    val setCardTiles: (Boolean) -> Unit = {},
+    val setShelfPlayButtons: (Boolean) -> Unit = {},
+    val setNowPlayingRow: (NowPlayingRow) -> Unit = {},
+    val setMonoBadges: (Boolean) -> Unit = {},
+    val setEyebrows: (Boolean) -> Unit = {},
+    val setMotionStyle: (MotionStyle) -> Unit = {},
+    val setHeroLayout: (HeroLayout) -> Unit = {},
+    val setHeroShapes: (HeroShapeSet) -> Unit = {},
+    val setHeroVariety: (HeroVariety) -> Unit = {},
+    val setHeroLast: (String) -> Unit = {},
+    val setNavigationLayout: (NavigationLayout) -> Unit = {},
+    val themeController: io.github.roggzuay.ondalune.ui.viewmodel.ThemeController? = null,
+    val themeSnackbar: androidx.compose.material3.SnackbarHostState? = null,
+    val pendingThemeUri: String? = null,
+    val onThemeUriConsumed: () -> Unit = {}
+)
+
+fun SettingsStore.lookActions(
+    themeController: io.github.roggzuay.ondalune.ui.viewmodel.ThemeController? = null,
+    themeSnackbar: androidx.compose.material3.SnackbarHostState? = null,
+    pendingThemeUri: String? = null,
+    onThemeUriConsumed: () -> Unit = {}
+) = LookActions(
+    themeController = themeController,
+    themeSnackbar = themeSnackbar,
+    pendingThemeUri = pendingThemeUri,
+    onThemeUriConsumed = onThemeUriConsumed,
+    setColorSeed = ::setColorSeed,
+    setPaletteStyle = ::setPaletteStyle,
+    setContrast = ::setContrast,
+    setArtShape = ::setArtShape,
+    setRowArtShape = ::setRowArtShape,
+    setArtBorder = ::setArtBorder,
+    setStandardShapes = ::setStandardShapes,
+    setCardRows = ::setCardRows,
+    setCardTiles = ::setCardTiles,
+    setShelfPlayButtons = ::setShelfPlayButtons,
+    setNowPlayingRow = ::setNowPlayingRow,
+    setMonoBadges = ::setMonoBadges,
+    setEyebrows = ::setEyebrows,
+    setMotionStyle = ::setMotionStyle,
+    setHeroLayout = ::setHeroLayout,
+    setHeroShapes = ::setHeroShapes,
+    setHeroVariety = ::setHeroVariety,
+    setHeroLast = ::setHeroLast,
+    setNavigationLayout = ::setNavigationLayout
+)
+
 @Composable
 fun AppearanceSettingsContent(
     settings: PlayerCustomizationSettings,
@@ -545,7 +715,11 @@ fun AppearanceSettingsContent(
     onSetDockStyle: (DockStyle) -> Unit,
     onSetHideMiniPlayerOnScroll: (Boolean) -> Unit,
     onSetCornerStylePreset: (CornerStylePreset) -> Unit,
-    onSetPlayerBackgroundStyle: (PlayerBackgroundAnimationStyle) -> Unit
+    onSetPlayerBackgroundStyle: (PlayerBackgroundAnimationStyle) -> Unit,
+    onSetHapticFeedback: (Boolean) -> Unit,
+    look: LookActions,
+    /** Home's shelves, whose mix the hero preview shows. */
+    shelves: HomeShelves = HomeShelves()
 ) {
     val defaults = LocalStyleSpec.current.defaultHome
     val shownCount = settings.homeSections.ifEmpty { defaults }.size
@@ -556,19 +730,30 @@ fun AppearanceSettingsContent(
         "${settings.headerFont.label} headings • ${settings.bodyFont.label} text"
     }
 
+    val editor = LocalPageEditor.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        look.themeController?.let { controller ->
+            io.github.roggzuay.ondalune.ui.screens.themes.ThemesRow(
+                controller, settings, coverSeed = LocalArtworkPalette.current.seedHex, snackbar = look.themeSnackbar,
+                pendingUri = look.pendingThemeUri, onUriConsumed = look.onThemeUriConsumed
+            )
+        }
         CompactSettingsGroup(
             title = "Theme",
             summary = "${settings.themeMode.label} • ${settings.appColorSource.label}",
             testTag = "group_theme"
         ) {
             ThemeModeTiles(selected = settings.themeMode, onSelect = onSetThemeMode)
-            Text(
-                text = "Where the colours come from",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            ColorSourceChoice(selected = settings.appColorSource, onSelect = onSetAppColorSource)
+            ColourControls(settings, onSetAppColorSource, look)
+        }
+
+        CompactSettingsGroup(
+            title = "Home hero",
+            summary = if (settings.heroVariety == HeroVariety.EACH_MIX) "A new style with each mix"
+            else "${settings.heroLayout.label} • ${settings.heroShapes.label}",
+            testTag = "group_hero"
+        ) {
+            HeroStyleControls(settings, shelves, look)
         }
 
         CompactSettingsGroup(
@@ -589,6 +774,73 @@ fun AppearanceSettingsContent(
                 color = MaterialTheme.colorScheme.primary
             )
             FontPicker("Songs & text", settings.bodyFont, display = false, onSelect = onSetBodyFont, tag = "font_body")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            SettingsToggleRow(
+                title = "Mono badges",
+                subtitle = "Times, formats and counts in evenly spaced letters",
+                checked = settings.monoBadges,
+                onCheckedChange = look.setMonoBadges,
+                testTag = "toggle_mono_badges"
+            )
+            SettingsToggleRow(
+                title = "Small labels over titles",
+                subtitle = "A short line above a page's heading that says what it is",
+                checked = settings.eyebrows,
+                onCheckedChange = look.setEyebrows,
+                testTag = "toggle_eyebrows"
+            )
+        }
+
+        CompactSettingsGroup(
+            title = "Artwork",
+            summary = "${settings.artShape.label} covers • ${settings.rowArtShape.label} in lists",
+            testTag = "group_artwork"
+        ) {
+            GroupLabel("Cover shape")
+            ArtShapeTiles(selected = settings.artShape, onSelect = look.setArtShape)
+            GroupLabel("List cover shape")
+            ArtShapeTiles(selected = settings.rowArtShape, onSelect = look.setRowArtShape, tagPrefix = "row_art")
+            SettingsToggleRow(
+                title = "Cover outline",
+                subtitle = "A thin line round each cover, so dark ones stand off a dark page",
+                checked = settings.artBorder,
+                onCheckedChange = look.setArtBorder,
+                testTag = "toggle_art_border"
+            )
+        }
+
+        CompactSettingsGroup(
+            title = "Lists",
+            summary = "${settings.nowPlayingRow.label} playing row",
+            testTag = "group_lists"
+        ) {
+            SettingsToggleRow(
+                title = "Rows as cards",
+                subtitle = "Each song in a list sits on its own card",
+                checked = settings.cardRows,
+                onCheckedChange = look.setCardRows,
+                testTag = "toggle_card_rows"
+            )
+            SettingsToggleRow(
+                title = "Tiles as cards",
+                subtitle = "Each album in a grid sits on its own card",
+                checked = settings.cardTiles,
+                onCheckedChange = look.setCardTiles,
+                testTag = "toggle_card_tiles"
+            )
+            SettingsToggleRow(
+                title = "Play buttons on shelves",
+                subtitle = "Start an album from its cover without opening it",
+                checked = settings.shelfPlayButtons,
+                onCheckedChange = look.setShelfPlayButtons,
+                testTag = "toggle_shelf_play"
+            )
+            GroupLabel("Now playing row")
+            NowPlayingRowTiles(selected = settings.nowPlayingRow, onSelect = look.setNowPlayingRow)
+            if (editor != null) {
+                GroupLabel("Song rows")
+                SongRowControls(editor)
+            }
         }
 
         CompactSettingsGroup(
@@ -621,10 +873,37 @@ fun AppearanceSettingsContent(
 
         CompactSettingsGroup(
             title = "Navigation bar",
-            summary = settings.dockStyle.label,
+            summary = if (settings.navigationLayout == NavigationLayout.Default) settings.dockStyle.label
+                else "${settings.dockStyle.label} • Your own order",
             testTag = "group_navigation_bar"
         ) {
             DockStyleTiles(selected = settings.dockStyle, onSelect = onSetDockStyle)
+            NavigationLayoutEditor(settings.navigationLayout, look.setNavigationLayout)
+            if (editor != null) NavigationControls(editor)
+        }
+
+        if (editor != null) {
+            val pages = editor.pages
+            CompactSettingsGroup(
+                title = "Library page",
+                summary = pages.library.tabs.joinToString(", ") { it.label },
+                testTag = "group_library_page"
+            ) { LibraryPageControls(editor) }
+            CompactSettingsGroup(
+                title = "Album pages",
+                summary = "${pages.album.header.label} • ${pages.album.backdrop.label}",
+                testTag = "group_album_page"
+            ) { AlbumPageControls(editor) }
+            CompactSettingsGroup(
+                title = "Artist pages",
+                summary = "Portrait ${pages.artist.headerHeight}% • ${pages.artist.parts.size} of ${ArtistPart.entries.size} parts",
+                testTag = "group_artist_page"
+            ) { ArtistPageControls(editor) }
+            CompactSettingsGroup(
+                title = "Taps and swipes",
+                summary = "Tap: ${pages.actions.tap.label} • Opens on ${pages.actions.startPage.label}",
+                testTag = "group_gestures"
+            ) { GestureControls(editor) }
         }
 
         // A switch answers itself: it stays in the open rather than behind a row to tap.
@@ -642,6 +921,29 @@ fun AppearanceSettingsContent(
             testTag = "group_corner_roundness"
         ) {
             CornerTiles(selected = settings.cornerStylePreset, onSelect = onSetCornerStylePreset)
+            SettingsToggleRow(
+                title = "Standard Material shapes",
+                subtitle = "Plain rounded corners in place of Ondalune's own",
+                checked = settings.standardShapes,
+                onCheckedChange = look.setStandardShapes,
+                testTag = "toggle_standard_shapes"
+            )
+        }
+
+        CompactSettingsGroup(
+            title = "Feel",
+            summary = "${settings.motionStyle.label} motion • Haptics ${if (settings.hapticWobbleButtons) "on" else "off"}",
+            testTag = "group_feel"
+        ) {
+            GroupLabel("Motion")
+            MotionTiles(selected = settings.motionStyle, onSelect = look.setMotionStyle)
+            SettingsToggleRow(
+                title = "Haptics",
+                subtitle = "A light tap you feel on buttons, play and pause, and when you drag the progress line",
+                checked = settings.hapticWobbleButtons,
+                onCheckedChange = onSetHapticFeedback,
+                testTag = "toggle_haptics"
+            )
         }
     }
 }
