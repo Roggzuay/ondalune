@@ -1,169 +1,157 @@
 <div align="center">
 
-<img src="docs/icon.png" width="128" alt="Ondalune icon: the Lunar O, a white disc whose opening ends in a wave, on black with two faint record grooves" />
+<img src="docs/banner.jpg" alt="Ondalune, a free music player for Android, with a song playing on a phone" />
 
 # Ondalune
 
-**A music player for your own server, made to feel alive.**
+**Your music, your server, and a whole sound lab to play it through.**
 
 [![Build](https://github.com/Roggzuay/ondalune/actions/workflows/build.yml/badge.svg)](https://github.com/Roggzuay/ondalune/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/Roggzuay/ondalune)](https://github.com/Roggzuay/ondalune/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/Roggzuay/ondalune)](LICENSE)
 
-Ondalune streams your library from Navidrome, Jellyfin or any Subsonic/OpenSubsonic server, and
-the music stored on your phone, and plays it
-through a hand-tuned audio engine: real-time speed and pitch control, a live studio reverb,
-synced lyrics, and a player that takes its colours and motion from whatever is playing.
-
-[Download the latest APK](https://github.com/Roggzuay/ondalune/releases/latest) ·
+**[Download for Android](https://github.com/Roggzuay/ondalune/releases/latest)** ·
 [Report a bug](https://github.com/Roggzuay/ondalune/issues/new/choose) ·
 [Support on Ko-fi](https://ko-fi.com/roggzuay)
 
-<a href="https://github.com/Roggzuay/ondalune/releases/download/v1.8.0/Ondalune-launch-film.mp4"><img src="docs/launch-film.jpg" width="640" alt="A still from the Ondalune launch film: the player taking its colours from the cover. Opens the one-minute film." /></a>
-
-**[Watch the launch film](https://github.com/Roggzuay/ondalune/releases/download/v1.8.0/Ondalune-launch-film.mp4)** (1 min) ·
-[vertical cut](https://github.com/Roggzuay/ondalune/releases/download/v1.8.0/Ondalune-launch-film-vertical.mp4)
-
-<img src="docs/demo/player.gif" width="260" alt="Tapping Your Mix opens the player; swiping the cover skips songs and the colours follow each new cover" />
-
-<img src="docs/screenshots/home.jpg" width="200" alt="Home with the Your Mix hero and its artwork collage" />
-<img src="docs/screenshots/player.jpg" width="200" alt="Now playing: the cover fills the screen and the controls take its colours" />
-<img src="docs/screenshots/artist.jpg" width="200" alt="An artist page, the artwork running to the top of the screen" />
-<img src="docs/screenshots/library.jpg" width="200" alt="Library in tiles layout" />
-
-**Light mode, search and settings:** a proper light mode that takes its colour from the song, search with the best match on top, and settings in plain words. [Watch the video](docs/demo/new-look.mp4)
-
-<img src="docs/screenshots/new-light-home.jpg" width="200" alt="Home in the new light mode" />
-<img src="docs/screenshots/new-dark-home.jpg" width="200" alt="Home in dark mode, coloured from the playing cover" />
-<img src="docs/screenshots/new-light-search.jpg" width="200" alt="Search with the best match at the top and filter chips" />
-<img src="docs/screenshots/new-light-settings.jpg" width="200" alt="Settings sections in plain words" />
-
-<sub>The album art in these screenshots is public-domain painting, so the shots can be shared freely. Ondalune ships no artwork: it shows what your own library holds.</sub>
-
 </div>
 
----
+Ondalune plays the music on your phone and on your own server: Navidrome, Jellyfin or anything that
+speaks Subsonic. Slow a song down, drown it in reverb, send it round your head, then keep that sound
+for next time. It's free and open source, with no ads and no account.
 
-## Why Ondalune
-
-Your music already lives on your server. Ondalune is about how it feels when it plays: a home
-screen that hands you something to listen to, sound you can bend and shape, and an interface you
-can make your own, down to the font on the headings.
-
-## Highlights
-
-### 🎚️ Speed & pitch engine
-Change playback speed from **0.80× to 2.00×** and choose how pitch behaves:
-
-- **Preserve key**: time-stretches the audio so vocals and instruments stay in their original key, at any speed.
-- **Analog varispeed**: pitch rises and falls with speed, like a tape deck or a turntable.
-- **Independent tuning**: set speed and pitch separately, with pitch shifting of up to **±12 semitones**.
-
-There's a live BPM and semitone readout, quick speed chips, and a one-tap **432 Hz** tuning shortcut.
+<table>
+<tr>
+<td width="50%"><a href="https://github.com/Roggzuay/ondalune/releases/download/v2.5.1/Ondalune-sound-film.mp4"><img src="docs/sound-film.jpg" alt="A still from the sound film: the reverb panel set to Dreamy. Downloads the one-minute film." /></a></td>
+<td width="50%"><a href="https://github.com/Roggzuay/ondalune/releases/download/v2.5.1/Ondalune-2.5-film.mp4"><img src="docs/looks-film.jpg" alt="A still from the 2.5 film: the six themes side by side. Downloads the film." /></a></td>
+</tr>
+<tr>
+<td align="center"><b>Hear it</b>: one song through every effect (<a href="https://github.com/Roggzuay/ondalune/releases/download/v2.5.1/Ondalune-sound-film-vertical.mp4">vertical</a>)</td>
+<td align="center"><b>See it</b>: themes, Remix and tablets (<a href="https://github.com/Roggzuay/ondalune/releases/download/v2.5.1/Ondalune-2.5-film-vertical.mp4">vertical</a>)</td>
+</tr>
+</table>
 
 <p align="center">
-<img src="docs/demo/speed-pitch.gif" width="240" alt="Slowing a song to 0.80× and switching to analog varispeed" />
+<img src="docs/screenshots/home.jpg" width="200" alt="Home, with Your Mix and covers cut into shapes" />
+<img src="docs/demo/player.gif" width="200" alt="Skipping songs in the player: the colours follow each cover and the next covers circle behind it" />
+<img src="docs/screenshots/library.jpg" width="200" alt="The library in tiles" />
+<img src="docs/screenshots/artist.jpg" width="200" alt="An artist page, the portrait running to the top of the screen" />
 </p>
 
-### 🌊 Live studio reverb
-A real-time stereo reverb runs on the audio stream itself, not as a filter on top of it. Pick a
-room, from a tight **Small Booth** through **Mastering Studio**, **Symphony Hall** and
-**Cathedral Arena** to **Dreamscape Wash**, the long shimmering tail made for slowed + reverb
-listening. Then shape it yourself with wet/dry mix, room size, decay time and high-frequency
-damping. Five-band EQ presets sit alongside it.
+## Sound
+
+### Slowed, sped up, or just in tune
+Play anything from **0.80× to 2.00×** and choose what happens to the pitch:
+
+- **Keep the key:** the song gets slower or faster, the notes stay where they were.
+- **Like a tape deck:** pitch drops and rises with the speed.
+- **Set both yourself:** up to **±12 semitones**, with a one-tap **432 Hz** tuning.
+
+### Reverb, live
+Small room, Studio, Hall, Large hall, or **Dreamy**: the long wash that slowed + reverb is made of.
+Shape your own with mix, room size, decay and damping.
 
 <p align="center">
-<img src="docs/demo/reverb.gif" width="240" alt="Turning on the live reverb and picking the Mastering Studio room" />
+<img src="docs/demo/speed-pitch.gif" width="380" alt="Slowing a song to 0.80×, with the pitch following" />
+<img src="docs/demo/reverb.gif" width="300" alt="Going from a small room to a hall to Dreamy" />
 </p>
 
-### 🔁 Seamless transitions
-- **Gapless playback**: the next song is decoded ahead of time and starts on the very next sample, so live albums and DJ mixes flow without a click or a pause.
-- **Crossfade** (up to 12 s): songs blend with an equal-power fade. Tracks that follow each other on the same album stay gapless instead.
-- **ReplayGain**: track or album levelling from your files' ReplayGain tags. It never boosts a song into clipping, and it applies before the crossfade, so fades stay even.
+### The sound lab
+- **Echo** that can lock to the song's beat, and **8D pan** that walks the music around your head. Headphones on.
+- **Movement** for chorus and flanger, plus **Lo-fi**, **Tape warmth**, **Width**, **Punch** and a sweeping **Filter**.
+- **Vinyl**, from a new pressing to a charity shop find, needle drop included.
+- **A five-band EQ** with bass and treble. Save your own curves by name.
+- **Crossfeed**, so headphones feel a little more like speakers.
 
-### 🌙 Your Mix
-Home opens on **Your Mix**: a big, playful hero where covers from your own library float in
-morphing shapes. Tap play and the shapes shatter, the button swells to fill the screen, and you
-land in the player with a fresh mix built from your favourites, your most-played tracks and the
-music that sounds like them.
+### Shortcuts under your thumb
+Hold play/pause for Punch, Lo-fi, Echo, Filter and Loop. Loop repeats a few beats or seconds without a
+gap, and can remember the spot for next time.
+
+### Sounds you keep
+Found the right speed and reverb for a song? Save it, for that song or the whole album. Next time it
+plays, a quiet strip offers it back, and the song eases into it when you tap.
 
 <p align="center">
-<img src="docs/demo/your-mix.gif" width="240" alt="Ondalune opening on Your Mix, then the play button filling the screen into the player" />
+<img src="docs/screenshots/echo.jpg" width="200" alt="Echo in the sound lab, timed to quarter notes, with feedback, mix and ping-pong" />
+<img src="docs/screenshots/vinyl.jpg" width="200" alt="The vinyl layer and the sound profiles" />
+<img src="docs/screenshots/player-shortcuts.jpg" width="200" alt="Holding the play button opens Punch, Lo-fi, Echo, Filter and Loop" />
+<img src="docs/screenshots/saved-sound.jpg" width="200" alt="The player offering the sound saved for this song" />
 </p>
 
-### 🎨 A player that follows the artwork
-Colours are read from the actual cover, region by region, so the player, the background, the
-lock screen and the notification all match what's playing. Black-and-white covers get a
-black-and-white theme instead of a guessed colour. Choose from five animated backgrounds:
-Living Artwork, Velvet Mesh, Aurora, Halo and Still. They move with the music and rest when you
-pause.
+### From one song to the next
+- **Gapless:** live albums and DJ mixes run through without a click.
+- **Crossfade** up to 12 seconds. Songs that follow each other on an album stay gapless.
+- **ReplayGain**, by track or album, that never pushes a song into clipping.
+
+## Looks
+
+### Six themes, or your own
+Ondalune, Atomic, Rubber Hose, Chrome Y2K, Paper and Midnight. Save your own look, switch with one tap,
+and share it as a file.
+
+**Remix** spins a whole new look like a fruit machine. Lock the reels you like and spin the rest.
 
 <p align="center">
-<img src="docs/screenshots/player-2.jpg" width="220" alt="Now playing in deep blue, taken from the cover" />
-<img src="docs/screenshots/artist-2.jpg" width="220" alt="An artist page in green, taken from the artwork" />
-<img src="docs/screenshots/artist-3.jpg" width="220" alt="An artist page in blue and amber, taken from the artwork" />
+<img src="docs/demo/themes.gif" width="200" alt="Home in each of the six themes" />
+<img src="docs/demo/remix.gif" width="200" alt="Spinning a new look in Remix" />
+<img src="docs/demo/ball.gif" width="200" alt="The Ball: tap it and it rolls across, unrolling the navigation bar" />
+<img src="docs/screenshots/search.jpg" width="200" alt="Search in the Rubber Hose theme, best match on top" />
 </p>
 
-### 🎞️ Moving artwork
-When an album's cover moves, the player plays it. Ondalune never downloads artwork from a third
-party: it reads an animated `cover.webp`, `cover.gif`, `cover.mp4` or `cover.webm` sitting next to
-the songs in a music folder on this phone, or the album cover on your Subsonic server when that
-cover is animated. It asks the server for the cover at its original size and reads the first 4 KB
-to tell — a still cover costs four kilobytes and is dropped.
+### Move things around
+- **Navigation bar:** Floating, Standard, or the **Ball**, which rolls across the screen and unrolls the bar behind it. Put the icons in any order.
+- **Pages:** album, artist, library and home each have their own layout options, right on the page.
+- **Covers:** 13 shapes, from squircle to flower.
+- **Type and colour:** ten typefaces, Material You, colours from the playing cover, or one colour you pick.
+- **Gestures:** choose what a tap, a hold and each swipe do to a song.
+- **App icon:** Moonlight, Paper, Slate or Graphite.
 
-Because it is your server handing the file over, **it depends on your server**: one that resizes
-or re-encodes covers flattens an animated one into a still frame before Ondalune sees it.
-Navidrome serves the original and is what this was built against.
-
-Covers load the first time you play an album unless you turn on **Settings → Motion artwork →
-Whole library, in the background**, which walks the library once a day (never on low battery) so a
-cover is ready before you press play. Still covers are already kept on the phone after every sync.
-
-**[How moving artwork works, and how to make it →](docs/motion-artwork.md)** — file names and
-formats, which servers work, pre-loading and storage, the tools for making your own, and whose
-responsibility the artwork is.
-
-### 🎤 Synced lyrics
-Time-synced lyrics from your server scroll with the song, and you can tap any line to jump to it.
-Plain lyrics work too. Big home-screen widgets can show the current line.
+### A player that follows the cover
+Every cover sets the colours of the player, the lock screen and the notification. Pick from nine
+backgrounds, such as a moon over the **Tide**, a **Lava lamp**, **Stardust**, or **Orbits**, where the
+next songs circle like comets.
 
 <p align="center">
-<img src="docs/demo/lyrics.gif" width="240" alt="Switching from the cover to synced lyrics" />
+<img src="docs/screenshots/background-tide.jpg" width="200" alt="The Tide background: a moon low over waves" />
+<img src="docs/screenshots/background-lava.jpg" width="200" alt="The Lava lamp background" />
+<img src="docs/screenshots/background-stardust.jpg" width="200" alt="The Stardust background" />
+<img src="docs/screenshots/background-orbits.jpg" width="200" alt="The Orbits background, with the next songs' covers circling" />
 </p>
 
-### ✨ Make it yours
-- **Two interface styles**: Signature and Bloom. Each changes the type, shapes and buttons, not just the colours.
-- **Separate fonts** for headings and for song text, from nine typefaces.
-- **App colours from the cover**: every page can follow the playing song, or keep one steady palette.
-- **Home layout editor**: drag sections into the order you like and hide the ones you don't use.
-- **Four layouts** for every collection: Compact, Rows, Tiles and Cards.
-- **Material You**, light, dark and pure-black AMOLED themes.
-- **Four launcher icons** (Moonlight, Paper, Slate and Graphite), including themed icons on Android 13 and newer.
+### Covers that move
+If an album has an animated cover, the player plays it. It comes from your own files or server, never
+from a third party. [How moving artwork works, and how to make it](docs/motion-artwork.md)
+
+## On a tablet
+
+Four layouts to start from: **Classic**, **Studio**, **Gallery** and **Listening**. Keep your playlists on one
+side and the queue, the lyrics or the player on the other, then resize, fold or swap any of it.
 
 <p align="center">
-<img src="docs/demo/themes.gif" width="220" alt="Switching between interface styles in Appearance" />
-<img src="docs/screenshots/appearance.jpg" width="220" alt="Appearance settings: the theme tiles and the choice of where the app's colours come from" />
+<img src="docs/screenshots/tablet-studio.jpg" width="410" alt="The Studio layout: library in the middle, queue on the right" />
+<img src="docs/screenshots/tablet-listening.jpg" width="410" alt="The Listening layout: an artist page with the player beside it" />
+<img src="docs/screenshots/tablet-rubber-hose.jpg" width="410" alt="The Studio layout in the Rubber Hose theme" />
+<img src="docs/screenshots/tablet-gallery.jpg" width="410" alt="The Gallery layout: an album's cover beside its songs, navigation bar at the bottom" />
 </p>
 
-### 👆 Built for your thumbs
-- Swipe the cover to skip, or swipe the mini player.
-- Drag the mini player up to open the player, and pull the player down to close it: the cover travels with your finger.
-- Swipe a song to favourite it or to play it next.
-- Long-press to select songs, then **Select all** to queue, favourite or download a whole list at once.
+## Every day
 
-### 📥 Offline and everywhere else
-- **Offline downloads** are stored privately inside the app, with live progress.
-- **Smart shuffle** weighs your ratings, favourites and play counts.
-- **When the queue runs out**, Ondalune keeps the music going with similar tracks.
-- **Sleep timer**, and **scrobbling** back to your server.
-- **Background playback** keeps going on the lock screen and through screen-off.
-- **Media notification and resizable widgets** with a blurred-artwork background.
+- **Your Mix** on Home: tap play for a fresh mix from your whole library, leaning towards what you love.
+- **Synced lyrics.** Tap a line to jump to it, or search for a line you half remember.
+- **Downloads** for when there's no signal.
+- **Smart shuffle**, and similar songs when the queue runs out.
+- **Sleep timer**, scrobbling to your server, and ListenBrainz.
+- **Widgets**, lock-screen controls and Android Auto.
+- **Backup** of every setting, curve and saved sound in one file.
 
 <p align="center">
-<img src="docs/screenshots/downloads.jpg" width="220" alt="The library filtered to the music saved on this phone" />
-<img src="docs/screenshots/library-filter.jpg" width="220" alt="Library filter: downloaded only, hide short tracks, lossless only" />
-<img src="docs/screenshots/settings.jpg" width="220" alt="Settings sections" />
+<img src="docs/demo/your-mix.gif" width="200" alt="Your Mix dealing a new set of covers" />
+<img src="docs/demo/lyrics.gif" width="200" alt="Synced lyrics following the song, line by line" />
+<img src="docs/screenshots/library-filter.jpg" width="200" alt="Library filter: downloaded only, hide short tracks, lossless only" />
+<img src="docs/screenshots/settings.jpg" width="200" alt="Settings" />
 </p>
+
+<sub>The music and album art in these pictures are by Rogg Zuay, who makes Ondalune. The app ships no artwork: it shows what your own library holds.</sub>
 
 ## Music sources
 
@@ -192,14 +180,18 @@ after every sync, and are never written to the server or your files.
 No ads, no analytics, no trackers, no account. Ondalune connects only to the servers you add
 (and image links they hand out), to Wikipedia for missing artist bios, to LRCLIB for missing
 lyrics (you can turn this off), to GitHub once a day to check for updates (GitHub release only,
-you can turn this off), and to Ko-fi if you tap the support button. See [PRIVACY.md](PRIVACY.md)
+you can turn this off), to YouTube Music and Google if you sign in to them
+(GitHub release only), and to Ko-fi if you tap the support button. See [PRIVACY.md](PRIVACY.md)
 or Settings → Privacy in the app.
 
 ## Install
 
-1. Download `Ondalune-<version>.apk` from [Releases](https://github.com/Roggzuay/ondalune/releases).
+1. Download `Ondalune-<version>.apk` from the [latest release](https://github.com/Roggzuay/ondalune/releases/latest).
 2. Open it on your phone and allow installs from your browser or file manager when Android asks.
 3. Add your server, or tap **Start Listening** to try the built-in demo library first.
+
+`Ondalune-<version>.apk` is the usual build, with YouTube Music as an optional source and in-app updates.
+`Ondalune-<version>-fdroid.apk` has neither.
 
 Requires Android 7.0 or newer. Releases are signed with this certificate (SHA-256):
 
