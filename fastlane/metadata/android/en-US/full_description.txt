@@ -16,30 +16,30 @@ Ondalune plays your library from <b>Navidrome</b>, <b>Jellyfin</b> or any <b>Sub
 <li>Independent tuning: up to ±12 semitones, with a one-tap 432 Hz shortcut</li>
 </ul>
 
-<b>Live studio reverb</b>
+<b>Live reverb</b>
 <ul>
-<li>Real-time stereo reverb on the audio stream, from Small Booth to Cathedral Arena, plus Dreamscape Wash for slowed + reverb</li>
-<li>Custom wet/dry, room size, decay and damping, and five-band EQ presets</li>
+<li>Small room, Studio, Hall, Large hall, and Dreamy for slowed + reverb</li>
+<li>Your own mix, room size, decay and damping</li>
 </ul>
 
-<b>Sounds you keep</b>
+<b>The sound lab</b>
 <ul>
-<li>Save a speed, a pitch and a reverb for a song or a whole album; the player offers it on a quiet strip above the title and eases into it over three and a half seconds</li>
-<li>Every play is written down with the sound that was on at the time, worked out and kept on this phone</li>
-<li>Headphone crossfeed, and a vinyl layer with groove hiss, platter drift and a needle landing at the start of every song</li>
-<li>Your own five-band equalizer curves, saved by name</li>
+<li>Echo that can follow the beat, 8D pan, chorus, flanger, filter, lo-fi, tape warmth, width and punch</li>
+<li>Vinyl with hiss, drift and a needle drop; headphone crossfeed; a five-band EQ with bass and treble</li>
+<li>Hold play/pause for shortcuts, with a gapless loop that can remember its spot</li>
+<li>Save a sound for a song or an album; the player offers it back and eases into it</li>
 </ul>
 
 <b>Seamless transitions:</b> gapless playback, an album-aware crossfade of up to 12 seconds, and ReplayGain (track or album) that never pushes a song into clipping.
 
 <b>Your Mix:</b> a fresh mix every time you tap play, drawn from your whole library, favouring what you love without letting one artist take over.
 
-<b>A player that follows the music</b>
+<b>Looks</b>
 <ul>
-<li>The player grows out of the mini player, and covers and colours fade into the next song</li>
-<li>Colours read from the real cover; five player backgrounds, four of them reading the music itself</li>
-<li>An honest quality line under the cover: the file's format, what actually plays, and what changes the sound</li>
-<li>Two interface styles, separate fonts, app colours from the cover, Material You, light, dark and AMOLED themes</li>
+<li>Six themes, your own saved looks to share as files, and Remix, which spins a new one like a fruit machine</li>
+<li>Nine player backgrounds in the cover's colours, 13 cover shapes, ten typefaces, Material You, light, dark and black</li>
+<li>Three navigation bars with icons in your order, and layout options on every page</li>
+<li>Tablets: four layouts and a side panel for the player, queue or lyrics</li>
 </ul>
 
 <b>Everyday listening</b>
@@ -53,4 +53,4 @@ Ondalune plays your library from <b>Navidrome</b>, <b>Jellyfin</b> or any <b>Sub
 <li>Make a mix from three dials — energy, familiarity and era</li>
 </ul>
 
-<b>Private by design:</b> no ads, no analytics, no trackers and no account. Passwords are encrypted with Android's Keystore. Ondalune talks only to your servers and to Wikipedia for missing artist bios. Optional song analysis runs on the phone.
+<b>Private by design:</b> no ads, no analytics, no trackers and no account. Passwords are encrypted with Android's Keystore. Ondalune talks to your servers, to Wikipedia for missing artist bios and to LRCLIB for missing lyrics, which you can turn off. Optional song analysis runs on the phone.
