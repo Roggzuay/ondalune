@@ -151,6 +151,69 @@ class PlayerShortcutsE2ETest {
     }
 
     @Test
+    fun draggingTheBarMovesTheLoopAndTheRememberedLoopFollows() = withPlayer { fixture ->
+        val dao = OndaluneDatabase.getInstance(fixture.context).dao()
+        val engine = fixture.player.audioEngine
+        holdPlay()
+        compose.onNodeWithTag("shortcut_loop").assertIsEnabled().performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        compose.waitUntil(10_000) { engine.loopState.value != null }
+        compose.onNodeWithTag("loop_remember").performClick()
+        compose.waitUntil(10_000) { runBlocking { dao.countRememberedLoops(fixture.track.serverId, fixture.track.id) == 1 } }
+        compose.waitUntil(10_000) { fixture.player.loops.ui.value.remembered == true }
+        compose.mainClock.advanceTimeBy(2000)
+        val before = engine.loopState.value!!
+
+        // A finger on the bar, from the start of the song to about its middle.
+        compose.onNodeWithTag("loop_part_bar").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width * .1f, centerY))
+            repeat(8) { moveTo(androidx.compose.ui.geometry.Offset(width * (.1f + .05f * (it + 1)), centerY)) }
+            up()
+        }
+        compose.waitUntil(10_000) { fixture.player.loops.ui.value.startMs in 60_000L..120_000L }
+        val wanted = fixture.player.loops.ui.value.startMs
+        compose.waitUntil(10_000) { engine.loopState.value?.startSongMs == wanted }
+        assertEquals(before.lengthMs, engine.loopState.value!!.lengthMs)
+        compose.waitUntil(10_000) { engine.audiblePositionMs() in wanted..(wanted + before.lengthMs) }
+        compose.mainClock.advanceTimeBy(2000)
+        capture(fixture.context, "loop-part")
+
+        // One nudge later is a tenth of a second, and what is remembered is where it ended up.
+        compose.onNodeWithTag("loop_later").performClick()
+        compose.waitUntil(10_000) { engine.loopState.value?.startSongMs == wanted + 100 }
+        compose.waitUntil(10_000) {
+            runBlocking { dao.rememberedLoops(fixture.track.serverId, fixture.track.id) }.map { it.atMs } == listOf(wanted + 100)
+        }
+    }
+
+    @Test
+    fun playOnThenLoopHereLoopsWhereTheFingerLandsOverTheSongsWaveform() = withPlayer { fixture ->
+        val engine = fixture.player.audioEngine
+        holdPlay()
+        compose.onNodeWithTag("shortcut_loop").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { engine.loopState.value != null }
+        assertNotNull("the song's file on the phone gives a waveform", fixture.player.currentSongWaveform())
+        compose.mainClock.advanceTimeBy(2000)
+
+        compose.onNodeWithTag("loop_play_on").performScrollTo().performClick()
+        compose.waitUntil(10_000) { engine.loopState.value == null }
+        // The song carries on from where it was, past the old loop.
+        val from = engine.audiblePositionMs()
+        Thread.sleep(1500)
+        assertTrue(engine.audiblePositionMs() > from + 1000)
+        val heard = engine.audiblePositionMs()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("loop_here").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { engine.loopState.value != null }
+        val start = engine.loopState.value!!.startSongMs
+        assertTrue("the loop starts where the finger landed: $start, heard $heard", start in heard - 1000..heard + 1000)
+        compose.waitUntil(10_000) { fixture.player.loops.ui.value.startMs == start }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("loop_play_on").assertExists()
+        capture(fixture.context, "loop-here")
+    }
+
+    @Test
     fun plainTapTogglesOnceLongHoldNeverTogglesAndPausedLoopIsDisabled() = withPlayer { fixture ->
         val engine = fixture.player.audioEngine
         assertTrue(engine.isPlaying.value)

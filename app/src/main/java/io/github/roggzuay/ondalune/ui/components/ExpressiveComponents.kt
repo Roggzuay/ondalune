@@ -777,7 +777,8 @@ fun Modifier.frosted(hazeState: HazeState?, shape: Shape): Modifier {
                     backgroundColor = MaterialTheme.colorScheme.surface,
                     tint = HazeTint(surface.copy(alpha = barAlpha(0.62f, clear))),
                     blurRadius = barBlur(26.dp, clear),
-                    noiseFactor = 0.04f
+                    // Full resolution and no grain: a scaled-down or noisy blur reads as rough glass.
+                    noiseFactor = 0f
                 )
             )
     } else {

@@ -107,6 +107,8 @@ class OndaluneAudioEngine(
     private val isPcmPipelineActive = AtomicBoolean(false)
     private val isPcmPaused = AtomicBoolean(false)
     private val pendingSeekMs = AtomicLong(-1L)
+    /** The loop to start once the seek to its start has been made ([loopAt]). */
+    private val pendingLoop = java.util.concurrent.atomic.AtomicReference<LoopState?>(null)
 
     private val audibleClock = AudibleClock()
     private val audibleStamp = AudioTimestamp()
@@ -528,6 +530,16 @@ class OndaluneAudioEngine(
         return path to (offlineFile != null)
     }
 
+    /** The file on this phone [track] plays from (a download, a saved copy, the phone's own music), or null when it streams. */
+    suspend fun songFileOnPhone(track: SubsonicTrack, server: SubsonicServerConfig): String? =
+        try {
+            resolveSourcePath(track, server).first.takeUnless { it.startsWith("http") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
     /**
      * Bitrate (kbps) of a lossless stream that couldn't keep up on this run. Songs at or above it get
      * a converted copy from the start; one that falls behind lowers it. Lossless is tried again
@@ -890,6 +902,7 @@ class OndaluneAudioEngine(
         _effectsSupported.value = true
         isPcmPaused.set(false)
         pendingSeekMs.set(-1L)
+        pendingLoop.set(null)
         pcmFading = false
         pcmSampleRate = sampleRate
         momentPlayer.prepareFor(sampleRate)
@@ -911,7 +924,11 @@ class OndaluneAudioEngine(
         effectChain.reset()
         trackTempo = mixer.current.track.bpm.takeIf { it > 0 }?.toFloat()
         // A seek ends a loop and empties the ring: what it held is from elsewhere in the song.
-        if (session == pipelineSession.get()) momentPlayer.reset()
+        if (session != pipelineSession.get()) return
+        momentPlayer.reset()
+        // Only the loop this seek was made for: a newer one waits for its own.
+        val loop = pendingLoop.getAndUpdate { if (it?.startSongMs == seekReqMs) null else it }
+        if (loop?.startSongMs == seekReqMs) momentPlayer.trigger(loop.startSongMs, loop.lengthMs, loop.repeats, sampleRate)
     }
 
     /**
@@ -1496,7 +1513,22 @@ class OndaluneAudioEngine(
         }
     }
 
-    fun seekTo(targetMs: Long) {
+    fun seekTo(targetMs: Long) = seekTo(targetMs, loop = null)
+
+    /**
+     * Goes to [startSongMs] and loops from there, wherever that is in the song ([triggerLoop] only
+     * reaches back as far as what was just played). The audio thread seeks and arms the loop in one
+     * step, so nothing of the song past the stretch is heard first. False when [canLoop] is false.
+     */
+    fun loopAt(startSongMs: Long, lengthMs: Long, repeats: Int): Boolean {
+        if (!canLoop()) return false
+        val start = startSongMs.coerceIn(0L, (_durationMs.value - MomentPlayer.MinLoopMs).coerceAtLeast(0L))
+        seekTo(start, LoopState(start, lengthMs, repeats, 1))
+        return true
+    }
+
+    private fun seekTo(targetMs: Long, loop: LoopState?) {
+        pendingLoop.set(loop)
         // A seek ends a running loop at once; the audio thread empties the ring when it seeks.
         momentPlayer.cancel()
         val clamped = targetMs.coerceIn(0L, _durationMs.value)
@@ -1523,6 +1555,9 @@ class OndaluneAudioEngine(
      */
     fun canLoop(): Boolean =
         isPcmPipelineActive.get() && dolby == null && mediaPlayer == null && !pcmFading && pcmSampleRate > 0
+
+    /** This song plays on the Dolby engine or the MediaPlayer fallback, so Loop can't run on it at any moment. */
+    fun loopIsOutForThisSong(): Boolean = dolby != null || mediaPlayer != null
 
     /**
      * Plays `[startSongMs, startSongMs + lengthMs)` of this song [repeats] times in all (the first

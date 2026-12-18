@@ -14,6 +14,8 @@ import io.github.roggzuay.ondalune.data.model.forgetRememberedLoop
 import io.github.roggzuay.ondalune.data.model.rememberLoopWithinCap
 import io.github.roggzuay.ondalune.data.recipe.Moment
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +31,9 @@ data class LoopUi(
     val running: LoopState? = null,
     val tempoBpm: Float? = null,
     val settings: LoopSettings = LoopSettings(),
+    /** The stretch on the Loop card's bar: the loop last started or chosen there. */
+    val startMs: Long = 0L,
+    val lengthMs: Long = 0L,
     val remembered: Boolean = false,
     val message: String? = null
 )
@@ -40,6 +45,8 @@ interface LoopPlayback {
     fun isPlaying(): Boolean
     fun audiblePositionMs(): Long
     fun triggerLoop(startSongMs: Long, lengthMs: Long, repeats: Int): Boolean
+    /** Goes to [startSongMs], anywhere in the song, and loops from there. */
+    fun loopAt(startSongMs: Long, lengthMs: Long, repeats: Int): Boolean
     fun rearmLoop(lengthMs: Long, repeats: Int)
     fun stopLoop()
     fun scheduleLoops(loops: List<Moment.Loop>)
@@ -67,6 +74,9 @@ class LoopController(
     private var remembered = emptyList<RememberedLoop>()
     private var recipeLoops = emptyList<Moment.Loop>()
     private val writes = Mutex()
+    private var moving: Job? = null
+    /** Start of the remembered loop being moved on the bar; it's saved at its new place once it settles. */
+    private var movedFrom: Long? = null
 
     init {
         scope.launch { engine.loopState.collect { refresh() } }
@@ -76,7 +86,8 @@ class LoopController(
     fun refresh() {
         val track = currentTrack()
         val running = engine.loopState.value
-        if (running != null) selected = running
+        // While the bar is moving it, the loop still running may be the one before.
+        if (running != null && moving?.isActive != true) selected = running
         val tempo = track?.bpm?.takeIf { it > 0 }?.toFloat()
             ?: features()?.bpm?.takeIf { it.isFinite() && it > 0f }
         val settings = _ui.value.settings
@@ -85,7 +96,54 @@ class LoopController(
             else settings.beats
         _ui.value = _ui.value.copy(available = track != null && engine.canLoop() && engine.isPlaying(),
             running = running, tempoBpm = tempo, settings = settings.copy(beats = playableBeats),
-            remembered = selected?.let { loop -> remembered.any { it.atMs == loop.startSongMs } } == true)
+            startMs = selected?.startSongMs ?: 0L,
+            lengthMs = running?.lengthMs ?: tempo?.let { beatsToMs(playableBeats, it) } ?: (settings.seconds * 1000).roundToLong(),
+            remembered = movedFrom != null ||
+                selected?.let { loop -> remembered.any { it.atMs == loop.startSongMs } } == true)
+    }
+
+    /**
+     * Moves the loop to start at [startMs], heard at once. Dragging sends many of these: the bar
+     * follows each one, while the engine gets the newest every [MoveEveryMs], and always the last.
+     */
+    fun moveTo(startMs: Long) {
+        if (currentTrack() == null || !engine.canLoop() || !engine.isPlaying()) return
+        if (_ui.value.remembered && movedFrom == null) movedFrom = selected?.startSongMs
+        selected = LoopState(startMs.coerceAtLeast(0L), lengthMs(), _ui.value.settings.repeats, 1)
+        _ui.value = _ui.value.copy(startMs = selected!!.startSongMs, message = null)
+        if (moving?.isActive == true) return
+        moving = scope.launch {
+            do {
+                val wanted = selected ?: break
+                engine.loopAt(wanted.startSongMs, wanted.lengthMs, wanted.repeats)
+                refresh()
+                delay(MoveEveryMs)
+            } while (selected != wanted)
+            if (movedFrom != null) setRemember(true)
+        }
+    }
+
+    /**
+     * Loops from where the song is heard now, less [ReactionMs] for ear and finger, so a tap on a
+     * part's first beat catches that beat. A remembered loop moves here.
+     */
+    fun loopHere(): Boolean {
+        refresh()
+        if (currentTrack() == null || !_ui.value.available) return false
+        moving?.cancel()
+        if (_ui.value.remembered && movedFrom == null) movedFrom = selected?.startSongMs
+        val at = (engine.audiblePositionMs() - ReactionMs).coerceAtLeast(0L)
+        val fired = engine.triggerLoop(at, lengthMs(), _ui.value.settings.repeats)
+        if (fired) _ui.value = _ui.value.copy(message = null)
+        refresh()
+        if (fired && movedFrom != null) setRemember(true)
+        return fired
+    }
+
+    private fun stopMoving() {
+        moving?.cancel()
+        moving = null
+        movedFrom = null
     }
 
     fun press(nowMs: Long = SystemClock.elapsedRealtime()) {
@@ -125,6 +183,11 @@ class LoopController(
         val settings = _ui.value.settings
         prefs.edit().putFloat("cfg_loop_beats", settings.beats).putFloat("cfg_loop_seconds", settings.seconds)
             .putInt("cfg_loop_repeats", settings.repeats).apply()
+        if (moving?.isActive == true) {
+            selected = selected?.copy(lengthMs = lengthMs(), repeats = settings.repeats)
+            refresh()
+            return
+        }
         val keep = _ui.value.remembered
         if (engine.loopState.value != null) {
             engine.rearmLoop(lengthMs(), settings.repeats)
@@ -136,15 +199,28 @@ class LoopController(
     private fun lengthMs(): Long = _ui.value.tempoBpm?.let { beatsToMs(_ui.value.settings.beats, it) }
         ?: (_ui.value.settings.seconds * 1000).roundToLong()
 
-    fun stop() { engine.stopLoop(); refresh() }
+    fun stop() {
+        val save = movedFrom != null
+        moving?.cancel()
+        engine.stopLoop()
+        if (save) setRemember(true)
+        refresh()
+    }
 
     fun setRemember(on: Boolean) {
         val track = currentTrack() ?: return
-        val loop = engine.loopState.value ?: selected ?: return
+        val loop = engine.loopState.value?.takeIf { moving?.isActive != true } ?: selected ?: return
         val row = RememberedLoop(track.serverId, track.id, loop.startSongMs, loop.lengthMs, loop.repeats)
+        val from = movedFrom
+        movedFrom = null
+        if (from != null && on) remembered = remembered.filterNot { it.atMs == from } + row
         val expected = generation
         scope.launch {
             writes.withLock {
+                if (from != null && from != row.atMs) {
+                    forgetRememberedLoop(dao, row.serverId, row.trackId, from)
+                    if (generation == expected) recipeLoops = recipeLoops.filterNot { it.atMs == from }
+                }
                 val saved = if (on) rememberLoopWithinCap(dao, row) else {
                     // Also out of the song's own profile, which may carry a copy of it.
                     forgetRememberedLoop(dao, row.serverId, row.trackId, row.atMs)
@@ -165,6 +241,7 @@ class LoopController(
     /** Called for every start, including replaying the same track. Remember never applies a sound. */
     fun onTrackChanged() {
         generation++
+        stopMoving()
         val expected = generation
         engine.stopLoop()
         pendingPress = null
@@ -197,5 +274,17 @@ class LoopController(
     private fun schedule() {
         engine.scheduleLoops((remembered.asMoments().filterIsInstance<Moment.Loop>() + recipeLoops)
             .distinct().sortedBy { it.atMs })
+    }
+
+    companion object {
+        /** How often a moving loop is started again: each is a seek, and shorter than the shortest loop. */
+        const val MoveEveryMs = 200L
+
+        /**
+         * Taken off where Loop here is tapped: between hearing a beat and the finger landing is
+         * usually 0.1-0.2 s, and one landing on the beat it saw coming is early, not late. The
+         * arrows fix the rest.
+         */
+        const val ReactionMs = 100L
     }
 }

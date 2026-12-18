@@ -13,6 +13,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.click
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -130,6 +134,31 @@ class PageDepthE2ETest {
         scenario.recreate()
         await("album_header_banner")
         assertEquals(AlbumHeader.BANNER, saved().pages.album.header)
+    }
+
+    /** A finger on the tile, not a click sent to it: after a pull up, every tap once moved the sheet and pressed nothing. */
+    private fun finger(tag: String) { await(tag); compose.onNodeWithTag(tag).performTouchInput { click() }; compose.waitForIdle() }
+
+    @Test fun albumSheetTakesTapsAfterAFingerPullsItUp() {
+        compose.waitUntil(60_000) { withPlayer { albums.value.isNotEmpty() } }
+        withPlayer { openAlbumDetail(albums.value.first().id) }
+        press("album_customize_button")
+        await("customize_album_sheet")
+        val sheet = compose.onNodeWithTag("customize_album_sheet")
+        sheet.performTouchInput { swipeUp(startY = 600f, endY = -500f, durationMillis = 300) }
+        compose.waitForIdle()
+        finger("album_header_tile_banner")
+        compose.waitUntil(5_000) { saved().pages.album.header == AlbumHeader.BANNER }
+        finger("toggle_album_bold")
+        compose.waitUntil(5_000) { saved().pages.album.boldTitle }
+        // Down a little, then a quick flick back up.
+        sheet.performTouchInput { swipeDown(startY = 200f, endY = 700f, durationMillis = 250) }
+        compose.waitForIdle()
+        sheet.performTouchInput { swipeUp(startY = 900f, endY = -600f, durationMillis = 80) }
+        compose.waitForIdle()
+        finger("album_header_tile_poster")
+        compose.waitUntil(5_000) { saved().pages.album.header == AlbumHeader.POSTER }
+        capture("album-sheet-pulled-up.png")
     }
 
     @Test fun artistPageTakesItsOrderAndHeight() {

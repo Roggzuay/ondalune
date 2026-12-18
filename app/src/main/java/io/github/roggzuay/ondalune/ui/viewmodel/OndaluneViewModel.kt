@@ -1213,10 +1213,23 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
         override fun audiblePositionMs() = audioEngine.audiblePositionMs()
         override fun triggerLoop(startSongMs: Long, lengthMs: Long, repeats: Int) =
             audioEngine.triggerLoop(startSongMs, lengthMs, repeats)
+        override fun loopAt(startSongMs: Long, lengthMs: Long, repeats: Int) =
+            audioEngine.loopAt(startSongMs, lengthMs, repeats)
         override fun rearmLoop(lengthMs: Long, repeats: Int) = audioEngine.rearmLoop(lengthMs, repeats)
         override fun stopLoop() = audioEngine.stopLoop()
         override fun scheduleLoops(loops: List<io.github.roggzuay.ondalune.data.recipe.Moment.Loop>) = audioEngine.scheduleLoops(loops)
     }, { playback.currentTrack.value }, { playback.currentTrack.value?.let { songFeatures.value[it.id] } }) }
+
+    private val songWaveforms by lazy { io.github.roggzuay.ondalune.audio.SongWaveforms(getApplication<Application>()) }
+
+    /** The playing song's waveform for the Loop card; null while it streams with no copy on the phone, or can't loop. */
+    suspend fun currentSongWaveform(): FloatArray? {
+        // No decoding a song the card can't loop: casting, Dolby and the fallback player.
+        if (routedEngine.casting || audioEngine.loopIsOutForThisSong()) return null
+        val track = playback.currentTrack.value ?: return null
+        val path = audioEngine.songFileOnPhone(track, streamServerFor(track)) ?: return null
+        return songWaveforms.of(path)
+    }
 
     /** The queue and what plays next. Declared after the library flows it reads. */
     val playback = PlaybackCoordinator(

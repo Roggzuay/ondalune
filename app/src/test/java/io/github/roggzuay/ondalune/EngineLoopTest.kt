@@ -223,6 +223,48 @@ class EngineLoopTest {
     }
 
     @Test
+    fun loopAtSeeksAnywhereAndRepeatsThatStretchExactly() {
+        val session = engine.enterPcmPath(rate)
+        val mixer = mixerOf(SineSource(440.0, 10L * rate))
+        renderUntil(mixer, session, ArrayList(), 5 * chunk)
+        // Far past anything the ring holds, then back before where playback now is.
+        for (startMs in listOf(6_000L, 2_000L)) {
+            assertTrue(engine.loopAt(startMs, 500, 3))
+            engine.applyPendingSeek(mixer, rate, session)
+            assertEquals(startMs, engine.loopState.value?.startSongMs)
+            val end = (startMs + 500) * rate / 1000
+            renderUntil(mixer, session, ArrayList(), 2 * 24_000)
+            assertEquals("the song waits at the end of the stretch", end, mixer.current.source.positionFrames)
+            assertTrue((engine.loopState.value?.passIndex ?: 0) >= 2)
+            renderUntil(mixer, session, ArrayList(), 2 * 24_000)
+            assertNull("three times in all, then the song goes on", engine.loopState.value)
+            assertTrue(mixer.current.source.positionFrames > end)
+        }
+    }
+
+    @Test
+    fun onlyTheNewestLoopAtIsArmedAndAPlainSeekDropsIt() {
+        val session = engine.enterPcmPath(rate)
+        val mixer = mixerOf(SineSource(440.0, 10L * rate))
+        engine.loopAt(6_000, 500, 3)
+        engine.loopAt(4_000, 500, 3)
+        engine.applyPendingSeek(mixer, rate, session)
+        assertEquals(4_000L, engine.loopState.value?.startSongMs)
+
+        engine.loopAt(6_000, 500, 3)
+        engine.seekTo(6_000)
+        engine.applyPendingSeek(mixer, rate, session)
+        renderUntil(mixer, session, ArrayList(), 2 * 24_000)
+        assertNull(engine.loopState.value)
+    }
+
+    @Test
+    fun loopAtRefusesWhenLoopCantRun() {
+        assertFalse(engine.loopAt(1_000, 500, 3))
+        assertNull(engine.loopState.value)
+    }
+
+    @Test
     fun trackChangeCancelsLoop() {
         val session = engine.enterPcmPath(rate)
         val mixer = mixerOf(SineSource(440.0, 10L * rate))

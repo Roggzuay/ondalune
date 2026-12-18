@@ -4,6 +4,11 @@ import io.github.roggzuay.ondalune.ui.components.isTabletDevice
 import io.github.roggzuay.ondalune.data.model.deviceWord
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,8 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import io.github.roggzuay.ondalune.data.look.PageOptionFields
 import io.github.roggzuay.ondalune.data.model.ActionOptions
 import io.github.roggzuay.ondalune.data.model.AlbumBackdrop
@@ -91,10 +100,15 @@ fun CustomizePageSheet(page: CustomPage, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         // Half height first: the page stays in sight above it while it changes.
         sheetState = rememberModalBottomSheetState(),
-        scrimColor = Color.Transparent
+        scrimColor = Color.Transparent,
+        // No room made for the status bar as the sheet nears it. That room grows with where the sheet
+        // is, so a sheet this tall changed size while it was dragged, and the drag never let go:
+        // every tap after that moved the sheet instead of pressing what was under the finger.
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) }
     ) {
         Column(
             Modifier
+                .heightIn(max = sheetBodyLimit())
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -117,6 +131,30 @@ fun CustomizePageSheet(page: CustomPage, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+/** The drag handle above a sheet's body: Material's handle and the space around it. */
+private val SheetHandleRoom = 48.dp
+
+/**
+ * How tall a sheet's body may be so the sheet stops a little under the status bar. Taller bodies
+ * scroll inside it.
+ */
+@Composable
+internal fun sheetBodyLimit(): Dp {
+    val density = LocalDensity.current
+    return sheetBodyLimit(
+        windowPx = LocalWindowInfo.current.containerSize.height,
+        topPx = WindowInsets.safeDrawing.getTop(density),
+        bottomPx = WindowInsets.safeDrawing.getBottom(density),
+        density = density
+    )
+}
+
+/** The same limit from the window's height and the bars at its edges, in pixels. No limit while the window has no height yet. */
+internal fun sheetBodyLimit(windowPx: Int, topPx: Int, bottomPx: Int, density: Density): Dp {
+    if (windowPx <= 0) return Dp.Infinity
+    return (with(density) { (windowPx - topPx - bottomPx).toDp() } - SheetHandleRoom - 8.dp).coerceAtLeast(0.dp)
 }
 
 @Composable

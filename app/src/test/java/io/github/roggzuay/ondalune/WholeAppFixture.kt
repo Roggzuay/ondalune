@@ -106,6 +106,8 @@ abstract class WholeAppFixture {
     /** Time for the covers on screen to load and fade in. A fade starts when it is first drawn, so it is drawn. */
     protected fun covers() = repeat(4) { pass(500); compose.onRoot().captureToImage() }
     protected fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes(false).isNotEmpty()
+    /** What a finger or TalkBack can get to: leaves out what is only kept ready, like a closed Ball's tabs. */
+    protected fun reachable(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes(false).isNotEmpty()
     protected fun await(tag: String) {
         repeat(150) { if (shown(tag)) return; pass(100) }
         throw AssertionError("$tag never came")

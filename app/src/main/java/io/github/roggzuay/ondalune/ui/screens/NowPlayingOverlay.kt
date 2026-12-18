@@ -131,6 +131,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.SideEffect
@@ -590,6 +591,10 @@ fun NowPlayingStudioOverlay(
     onLoopRepeats: (Int) -> Unit = {},
     onLoopRemember: (Boolean) -> Unit = {},
     onLoopStop: () -> Unit = {},
+    onLoopMove: (Long) -> Unit = {},
+    onLoopHere: () -> Unit = {},
+    /** The playing song's waveform for the Loop card, read when it opens; null if there's none. */
+    loadWaveform: suspend () -> FloatArray? = { null },
     onAllSounds: () -> Unit = {},
 ) {
     val shortcuts = remember(track.serverId, track.id) { PlayerShortcutState() }
@@ -801,8 +806,12 @@ fun NowPlayingStudioOverlay(
             val lyricsSlot = @Composable { slot: Modifier ->
                 Box(slot.padding(horizontal = if (shortcuts.openShortcut != null) 12.dp else 0.dp)) {
                     shortcuts.openShortcut?.let { shortcut ->
+                        val waveform by produceState<FloatArray?>(null, track.serverId, track.id, shortcut) {
+                            if (shortcut == SoundShortcut.LOOP) value = loadWaveform()
+                        }
                         ShortcutMenu(shortcut, liveSound, loopUi.tempoBpm, loopUi, onSoundChange,
-                            onLoopLength, onLoopRepeats, onLoopRemember, shortcuts::closeMenu)
+                            onLoopLength, onLoopRepeats, onLoopRemember, shortcuts::closeMenu,
+                            onLoopMove, { position.value }, durationMs, waveform, onLoopHere, onLoopStop)
                     }
                     AnimatedVisibility(
                         visible = lyricsOpen && shortcuts.openShortcut == null,

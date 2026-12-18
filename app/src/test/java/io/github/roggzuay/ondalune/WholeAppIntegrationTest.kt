@@ -116,9 +116,10 @@ class WholeAppIntegrationTest : WholeAppFixture() {
         val places = mapOf("the page" to Offset(root.center.x, root.height * 0.45f), "the top bar" to Offset(dp(60), bounds("top_bar_search_button").center.y), "the mini player" to mini)
         for ((name, at) in places) {
             compose.onNodeWithTag("navigation_ball").performClick(); pass(1800)
-            assertTrue("open before touching $name", shown("nav_tab_home"))
+            assertTrue("open before touching $name", reachable("nav_tab_home"))
             compose.onRoot().performTouchInput { down(at); up() }; pass(1800)
-            assertFalse("rolled up by $name", shown("nav_tab_home"))
+            assertFalse("rolled up by $name", reachable("nav_tab_home"))
+            assertTrue("a ball again after $name", reachable("navigation_ball"))
             player { setPlayerExpanded(false); openAlbumDetail(null); openArtistDetail(null) }; pass(800)
         }
     }

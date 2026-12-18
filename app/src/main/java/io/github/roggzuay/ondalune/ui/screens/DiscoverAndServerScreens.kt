@@ -2620,7 +2620,7 @@ fun SpeedPitchStudioModal(
                                     Icon(
                                         imageVector = Icons.Filled.MusicNote,
                                         contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (selected) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -2631,14 +2631,14 @@ fun SpeedPitchStudioModal(
                                         Text(
                                             text = mode.description,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = LocalContentColor.current.copy(alpha = 0.78f)
                                         )
                                     }
                                     if (selected) {
                                         Icon(
                                             imageVector = Icons.Filled.CheckCircle,
                                             contentDescription = "Selected",
-                                            tint = MaterialTheme.colorScheme.primary
+                                            tint = LocalContentColor.current
                                         )
                                     }
                                 }
@@ -3732,7 +3732,7 @@ fun SonicLabModalOverlay(
                                     Icon(
                                         imageVector = Icons.Filled.GraphicEq,
                                         contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (selected) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -3977,7 +3977,7 @@ fun UserServerInfoModal(
                             Icon(
                                 imageVector = Icons.Filled.Person,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = LocalContentColor.current
                             )
                         }
                     }

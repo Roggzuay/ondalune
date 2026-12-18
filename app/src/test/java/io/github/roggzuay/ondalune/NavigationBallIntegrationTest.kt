@@ -25,7 +25,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.roggzuay.ondalune.data.model.DockStyle
@@ -73,7 +75,8 @@ class NavigationBallIntegrationTest {
     private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     /** Frames passed by hand, with what each one posts. */
     private fun frames(n: Int) = repeat(n) { compose.mainClock.advanceTimeByFrame(); ShadowLooper.idleMainLooper() }
-    private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes(false).size
+    /** What a finger, a test or TalkBack can reach; tabs kept ready out of sight are not. */
+    private fun count(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes(false).size
 
     @Test fun atRestItIsOneBallInTheRightCornerBesideThePlayer() {
         open()
@@ -86,6 +89,22 @@ class NavigationBallIntegrationTest {
         assertEquals(player.center.y, at.center.y, 2f)
         for (tab in tabs) assertEquals(tab, 0, count("tab_$tab"))
         compose.onNodeWithTag("navigation_ball").assertContentDescriptionEquals("Navigation, on home")
+    }
+
+    @Test fun itsTabsAreReadyBeforeTheTapButOutOfReachUntilIt() {
+        open()
+        compose.mainClock.advanceTimeBy(3000); compose.waitForIdle()
+        for (tab in tabs) assertEquals(tab, 0, count("tab_$tab"))
+        compose.onNodeWithTag("navigation_ball").performClick(); compose.waitForIdle()
+        for (tab in tabs) assertEquals(tab, 1, count("tab_$tab"))
+        val library = bounds("tab_library").center
+        compose.onNodeWithTag("tab_playlists").performClick(); compose.waitForIdle()
+        for (tab in tabs) assertEquals(tab, 0, count("tab_$tab"))
+        // Where a tab stood is the page again.
+        compose.onRoot().performTouchInput { click(library) }; compose.waitForIdle()
+        assertEquals("playlists", selected)
+        assertEquals(1, chosen)
+        assertFalse(ball.open)
     }
 
     @Test fun aTapRollsItOutAndATabRollsItUpAgain() {
