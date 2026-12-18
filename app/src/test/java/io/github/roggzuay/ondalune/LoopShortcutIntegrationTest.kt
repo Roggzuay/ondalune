@@ -164,4 +164,100 @@ class LoopShortcutIntegrationTest {
             assertNull("Forgotten loop fired again after seek", engine.loopState.value)
         }
     }
+
+    @Test fun movingTheLoopPlaysTheNewPartThroughRealPcmEngine() = runBlocking {
+        val rate = 48_000
+        val session = engine.enterPcmPath(rate)
+        val output = object : LoopPlayback by fake {
+            override val loopState = engine.loopState
+            override fun canLoop() = engine.canLoop()
+            override fun stopLoop() = engine.stopLoop()
+            override fun loopAt(startSongMs: Long, lengthMs: Long, repeats: Int) = engine.loopAt(startSongMs, lengthMs, repeats)
+            override fun scheduleLoops(loops: List<Moment.Loop>) = engine.scheduleLoops(loops)
+        }
+        val controller = LoopController(prefs, db.dao(), scope, output, { track })
+        // Each sample says which second of the song it came from.
+        val source = object : PcmSource {
+            override val sampleRate = rate
+            override val durationFrames = rate * 100L
+            override var positionFrames = 0L
+            override fun read(dst: FloatArray, offset: Int, frames: Int): Int {
+                for (i in 0 until frames) {
+                    val value = ((positionFrames + i) / rate) / 200f
+                    dst[(offset + i) * 2] = value; dst[(offset + i) * 2 + 1] = value
+                }
+                positionFrames += frames
+                return frames
+            }
+            override fun seekTo(ms: Long) { positionFrames = ms * rate / 1000 }
+            override fun release() {}
+        }
+        val mixer = TransitionMixer(QueuedSource(track, source, 100_000L))
+        val buffer = FloatArray(2048)
+        val result = TransitionMixer.Result()
+        repeat(20) { engine.renderPcmChunk(mixer, buffer, 1024, result, rate, session) }
+        // Far ahead of anything played yet, where the plain button could never reach.
+        controller.moveTo(30_000)
+        engine.applyPendingSeek(mixer, rate, session)
+        val length = controller.ui.value.lengthMs
+        val heard = mutableSetOf<Int>()
+        repeat((length * 3 * rate / 1000 / 1024).toInt()) {
+            engine.renderPcmChunk(mixer, buffer, 1024, result, rate, session)
+            heard += Math.round(buffer[1024] * 200f)
+        }
+        assertEquals(30_000L, engine.loopState.value?.startSongMs)
+        assertEquals(length, engine.loopState.value?.lengthMs)
+        assertTrue("heard seconds $heard", heard.all { it in 30..(30 + (length / 1000).toInt()) })
+    }
+
+    @Test fun playOnThenLoopHereLoopsWhatWasJustHeardThroughRealPcmEngine() = runBlocking {
+        val rate = 48_000
+        val session = engine.enterPcmPath(rate)
+        // Each sample says which second of the song it came from.
+        val source = object : PcmSource {
+            override val sampleRate = rate
+            override val durationFrames = rate * 100L
+            override var positionFrames = 0L
+            override fun read(dst: FloatArray, offset: Int, frames: Int): Int {
+                for (i in 0 until frames) {
+                    val value = ((positionFrames + i) / rate) / 200f
+                    dst[(offset + i) * 2] = value; dst[(offset + i) * 2 + 1] = value
+                }
+                positionFrames += frames
+                return frames
+            }
+            override fun seekTo(ms: Long) { positionFrames = ms * rate / 1000 }
+            override fun release() {}
+        }
+        val mixer = TransitionMixer(QueuedSource(track, source, 100_000L))
+        val output = object : LoopPlayback by fake {
+            override val loopState = engine.loopState
+            override fun canLoop() = engine.canLoop()
+            // No speaker here: what is heard is what the mixer has played.
+            override fun audiblePositionMs() = source.positionFrames * 1000 / rate
+            override fun triggerLoop(startSongMs: Long, lengthMs: Long, repeats: Int) = engine.triggerLoop(startSongMs, lengthMs, repeats)
+            override fun stopLoop() = engine.stopLoop()
+            override fun scheduleLoops(loops: List<Moment.Loop>) = engine.scheduleLoops(loops)
+        }
+        val controller = LoopController(prefs, db.dao(), scope, output, { track })
+        val buffer = FloatArray(2048)
+        val result = TransitionMixer.Result()
+        repeat(20) { engine.renderPcmChunk(mixer, buffer, 1024, result, rate, session) }
+        assertTrue(controller.fire())
+        controller.stop()
+        // The song plays on past the old loop, into its sixth second.
+        repeat(5 * rate / 1024) { engine.renderPcmChunk(mixer, buffer, 1024, result, rate, session) }
+        val heardNow = output.audiblePositionMs()
+        assertTrue(controller.loopHere())
+        val start = engine.loopState.value!!.startSongMs
+        assertEquals(heardNow - LoopController.ReactionMs, start)
+        val length = controller.ui.value.lengthMs
+        val heard = mutableSetOf<Int>()
+        repeat((length * 2 * rate / 1000 / 1024).toInt()) {
+            engine.renderPcmChunk(mixer, buffer, 1024, result, rate, session)
+            heard += Math.round(buffer[1024] * 200f)
+        }
+        val first = (start / 1000).toInt()
+        assertTrue("heard seconds $heard from a loop at $start", heard.all { it in first..first + (length / 1000).toInt() })
+    }
 }

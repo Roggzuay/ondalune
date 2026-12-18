@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.5.2 (2026-12-18)
+
+Patches and improvements.
+
+### New
+- **Pick the part to loop.** The Loop card has a bar for the whole song. Drag along it and the loop moves with your finger, and so does what you hear. If the loop is remembered, Ondalune remembers the new place.
+- **See the song on the bar.** For songs on your phone (downloads, songs saved ahead, your own music), the bar shows where the song is loud and quiet, so you can find the drop or the chorus by eye. A song that only streams keeps the plain bar.
+- **Arrows move by the beat.** A tap on an arrow moves the loop one beat of the song's tempo. Hold an arrow to move it a tenth of a second at a time. A song with no known tempo moves a tenth of a second per tap.
+- **Loop from here.** Tap Play on and the song carries on past the loop. Tap Loop here the moment you hear the part start, and it loops from there. It counts from when your finger lands, a tenth of a second back for the time it takes to react.
+
+### Fixed
+- The Ball opens and closes more smoothly, above all the first time you tap it. Its glass is smooth again, with no grain, and catches the light along its top edge.
+- After installing or updating, the app ran slower than it should until the phone had a night on the charger. An old setting had kept most of it from being prepared when it was installed.
+- The chosen pitch mode was hard to read in strong colours, and so were a few icons like it.
+- The Loop card said "1 beats".
+- The sheet that customizes album, library and artist pages stopped taking taps once you pulled it up: Card, Poster, the sizes and the switches flashed but didn't change, and the sheet jumped between half and full height. It now stops just under the status bar and every tap counts.
+
 ## 2.5.1 (2026-12-17)
 
 This one is for tablets. Nothing moves until you go to Settings → Appearance → Tablet layout and move it. Phones look the same as in 2.5.0.

@@ -26,7 +26,8 @@ import org.robolectric.annotation.Config
 class LoopControllerTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val prefs = app.getSharedPreferences("loop_test", Context.MODE_PRIVATE)
-    private val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+    private val clock = TestCoroutineScheduler()
+    private val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(clock))
     private lateinit var db: OndaluneDatabase
     private val playback = FakeLoopPlayback()
     private var track = SubsonicTrack("one", 1, "Song", "Artist", "a", "Album", "al", 100, 320, "FLAC")
@@ -52,6 +53,120 @@ class LoopControllerTest {
         loops.stop()
         assertTrue(loops.fire(900))
         assertEquals(1800L, playback.fired!!.startSongMs)
+    }
+    @Test fun movingTheBarLoopsThereAtOnceAndKeepsUpWithTheFinger() {
+        loops.fire()
+        loops.moveTo(30_000)
+        assertEquals("the first move is heard at once", listOf(30_000L), playback.moves)
+        for (ms in 31_000L..40_000L step 1000L) loops.moveTo(ms)
+        assertEquals("the bar follows every move", 40_000L, loops.ui.value.startMs)
+        assertEquals("the engine isn't sent a seek for each", 1, playback.moves.size)
+        // The position ticks while dragging: the loop still playing must not pull the bar back.
+        loops.refresh()
+        assertEquals(40_000L, loops.ui.value.startMs)
+        clock.advanceTimeBy(LoopController.MoveEveryMs + 1)
+        assertEquals(listOf(30_000L, 40_000L), playback.moves)
+        clock.advanceUntilIdle()
+        assertEquals("nothing is sent twice", listOf(30_000L, 40_000L), playback.moves)
+        assertEquals(LoopState(40_000L, 2000L, 4, 1), playback.loopState.value)
+    }
+    @Test fun lengthChangedMidMoveReachesTheMovedLoop() {
+        loops.fire()
+        loops.moveTo(30_000)
+        loops.setLength(8f)
+        loops.setRepeats(6)
+        clock.advanceUntilIdle()
+        assertEquals(LoopState(30_000L, 8000L, 6, 1), playback.loopState.value)
+        assertEquals(8000L, loops.ui.value.lengthMs)
+    }
+    @Test fun aRememberedLoopMovesInsteadOfLeavingACopyBehind() = runBlocking {
+        playback.position = 1000
+        loops.fire()
+        loops.setRemember(true)
+        loops.moveTo(20_000)
+        loops.moveTo(25_000)
+        assertTrue("Remember stays on while it moves", loops.ui.value.remembered)
+        clock.advanceUntilIdle()
+        assertEquals(listOf(25_000L), db.dao().rememberedLoops(1, "one").map { it.atMs })
+        assertEquals(listOf(25_000L), playback.scheduled.map { it.atMs })
+        assertTrue(loops.ui.value.remembered)
+        loops.setRemember(false)
+        clock.advanceUntilIdle()
+        assertTrue(db.dao().rememberedLoops(1, "one").isEmpty())
+    }
+    @Test fun playOnThenLoopHereLoopsFromWhatIsHeardLessTheReaction() {
+        playback.position = 1000
+        loops.fire()
+        loops.stop()
+        assertNull("the song plays on", playback.loopState.value)
+        playback.position = 42_000
+        assertTrue(loops.loopHere())
+        assertEquals(LoopState(42_000L - LoopController.ReactionMs, 2000L, 4, 1), playback.fired)
+        assertEquals(42_000L - LoopController.ReactionMs, loops.ui.value.startMs)
+    }
+    @Test fun loopHereNearTheStartNeverGoesBeforeIt() {
+        playback.position = 40
+        assertTrue(loops.loopHere())
+        assertEquals(0L, playback.fired!!.startSongMs)
+    }
+    @Test fun loopHereDoesNothingWhenPausedOrCasting() {
+        playback.playing = false
+        assertFalse(loops.loopHere())
+        playback.playing = true
+        playback.available = false
+        assertFalse(loops.loopHere())
+        assertNull(playback.fired)
+    }
+    @Test fun aRememberedLoopFollowsLoopHere() = runBlocking {
+        playback.position = 1000
+        loops.fire()
+        loops.setRemember(true)
+        clock.advanceUntilIdle()
+        loops.stop()
+        playback.position = 60_000
+        loops.loopHere()
+        clock.advanceUntilIdle()
+        val here = 60_000L - LoopController.ReactionMs
+        assertEquals("moved, no copy left at the old place", listOf(here), db.dao().rememberedLoops(1, "one").map { it.atMs })
+        assertTrue(loops.ui.value.remembered)
+    }
+    @Test fun loopHereEndsAMoveStillUnderway() {
+        loops.fire()
+        loops.moveTo(30_000)
+        loops.moveTo(35_000)
+        playback.position = 50_000
+        loops.loopHere()
+        clock.advanceUntilIdle()
+        assertEquals("the drag's last step doesn't land after it", 50_000L - LoopController.ReactionMs, playback.loopState.value!!.startSongMs)
+    }
+    @Test fun forgettingMidMoveForgetsTheOldPlaceToo() = runBlocking {
+        playback.position = 1000
+        loops.fire()
+        loops.setRemember(true)
+        loops.moveTo(20_000)
+        loops.setRemember(false)
+        clock.advanceUntilIdle()
+        assertTrue(db.dao().rememberedLoops(1, "one").isEmpty())
+        assertFalse(loops.ui.value.remembered)
+    }
+    @Test fun movingDoesNothingWhenLoopCantRun() {
+        for (change in listOf({ playback.playing = false }, { playback.playing = true; playback.available = false })) {
+            change()
+            loops.moveTo(5000)
+            clock.advanceUntilIdle()
+        }
+        assertTrue(playback.moves.isEmpty())
+    }
+    @Test fun aNewSongEndsTheMove() {
+        loops.fire()
+        loops.moveTo(30_000)
+        loops.moveTo(40_000)
+        track = track.copy(id = "two")
+        loops.onTrackChanged()
+        clock.advanceUntilIdle()
+        assertEquals(listOf(30_000L), playback.moves)
+        assertNull(playback.loopState.value)
+        assertEquals(0L, loops.ui.value.startMs)
     }
     @Test fun fireAfterEightSecondsUsesCurrentPosition() {
         loops.press(100)
@@ -219,6 +334,13 @@ internal class FakeLoopPlayback : LoopPlayback {
     override fun triggerLoop(startSongMs: Long, lengthMs: Long, repeats: Int): Boolean {
         fired = LoopState(startSongMs, lengthMs, repeats, 1)
         loopState.value = fired
+        return true
+    }
+    /** Every start the bar asked for, in order. */
+    val moves = mutableListOf<Long>()
+    override fun loopAt(startSongMs: Long, lengthMs: Long, repeats: Int): Boolean {
+        moves += startSongMs
+        loopState.value = LoopState(startSongMs, lengthMs, repeats, 1)
         return true
     }
     override fun rearmLoop(lengthMs: Long, repeats: Int) {

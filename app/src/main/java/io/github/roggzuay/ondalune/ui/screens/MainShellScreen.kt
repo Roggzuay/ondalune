@@ -1660,6 +1660,9 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
                                 onLoopRepeats = viewModel.loops::setRepeats,
                                 onLoopRemember = viewModel.loops::setRemember,
                                 onLoopStop = viewModel.loops::stop,
+                                onLoopMove = viewModel.loops::moveTo,
+                                onLoopHere = { viewModel.loops.loopHere() },
+                                loadWaveform = viewModel::currentSongWaveform,
                                 onAllSounds = { sonicLabAtEffects = true; viewModel.setSonicLabSheetOpen(true) }
                             )
                         }

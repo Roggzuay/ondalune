@@ -36,6 +36,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,6 +46,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -59,6 +61,7 @@ import io.github.roggzuay.ondalune.ui.theme.LocalReducedMotion
 import io.github.roggzuay.ondalune.ui.theme.LocalStyleSpec
 import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val BallSize = 56.dp
@@ -66,6 +69,9 @@ private val OpenHeight = 62.dp
 private val SideRoom = 12.dp
 private val FootRoom = 10.dp
 private val RollerSize = 42.dp
+
+/** How long after the ball arrives its tabs are made, out of the way of the page's own start. */
+private const val WarmUpMs = 800L
 
 /** Where the roll hands over from the rolling ball to the tab it stops on. */
 private const val Landing = 0.82f
@@ -125,6 +131,12 @@ internal fun <T> NavigationBall(
     val pill = RoundedCornerShape(percent = 50)
     val labelled = LocalStyleSpec.current.pages.nav.labels != NavLabels.NEVER
     val showItems by remember(state) { derivedStateOf { state.open || roll.value > 0.02f } }
+    // The tabs are made ready once the page has settled, so the first tap has only to show them.
+    var warm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(WarmUpMs)
+        warm = true
+    }
     val showRoller by remember(state) { derivedStateOf { roll.value < 0.995f } }
 
     BoxWithConstraints(modifier.fillMaxWidth().height(OpenHeight + FootRoom)) {
@@ -156,7 +168,8 @@ internal fun <T> NavigationBall(
                 }
                 .shadow(10.dp, pill, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.4f))
                 .frosted(hazeState, pill)
-                .border(1.dp, scheme.onSurface.copy(alpha = 0.1f), pill)
+                // Glass catches the light on its top edge and fades to a hairline below.
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), scheme.onSurface.copy(alpha = 0.08f))), pill)
                 .then(
                     if (state.open) Modifier else Modifier
                         .clickable(onClickLabel = "Open the navigation bar", role = Role.Button) {
@@ -167,7 +180,7 @@ internal fun <T> NavigationBall(
                         .testTag("navigation_ball")
                 )
         ) {
-            if (showItems) DockItems(
+            if (showItems || warm) DockItems(
                 items = items,
                 selectedId = selectedId,
                 onSelect = { state.open = false; onSelect(it) },
@@ -177,11 +190,11 @@ internal fun <T> NavigationBall(
                 itemKey = itemKey,
                 // Always as wide as the open bar and held to its right end, so the tabs stand still
                 // while the bar unrolls over them.
-                modifier = Modifier
+                modifier = (if (showItems) Modifier else Modifier.clearAndSetSemantics {})
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(Constraints.fixed(full.roundToPx(), OpenHeight.roundToPx()))
                         layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(constraints.maxWidth - placeable.width, (constraints.maxHeight - placeable.height) / 2)
+                            if (showItems) placeable.place(constraints.maxWidth - placeable.width, (constraints.maxHeight - placeable.height) / 2)
                         }
                     }
                     .padding(horizontal = if (items.size > 5) 2.dp else 6.dp, vertical = 4.dp),

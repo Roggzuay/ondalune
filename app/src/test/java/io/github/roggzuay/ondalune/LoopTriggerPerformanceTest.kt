@@ -44,4 +44,47 @@ class LoopTriggerPerformanceTest {
             assertTrue("Loop trigger median $median ms exceeds 30 ms", median <= 30.0)
         } finally { scope.cancel(); db.close() }
     }
+
+    /** A drag sends one of these for every frame, so each must leave nearly all of the frame free. */
+    @Test fun movingTheLoopUnder4ms() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val db = Room.inMemoryDatabaseBuilder(app, OndaluneDatabase::class.java).build()
+        val prefs = app.getSharedPreferences("loop_move_perf", Context.MODE_PRIVATE)
+        val track = SubsonicTrack("one", 1, "Song", "Artist", "a", "Album", "al", 100, 320, "FLAC")
+        try {
+            val controller = LoopController(prefs, db.dao(), scope, FakeLoopPlayback(), { track })
+            repeat(200) { controller.moveTo(it * 10L) }
+            val timings = List(200) {
+                val started = System.nanoTime()
+                controller.moveTo(5000 + it * 10L)
+                (System.nanoTime() - started) / 1_000_000.0
+            }.sorted()
+            assertEquals(6990L, controller.ui.value.startMs)
+            println("Loop move: median ${timings[100]} ms, p95 ${timings[190]} ms (budget 4 ms)")
+            assertTrue("Loop move p95 ${timings[190]} ms exceeds 4 ms", timings[190] <= 4.0)
+        } finally { scope.cancel(); db.close() }
+    }
+
+    @Test fun loopHereUnder4ms() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val db = Room.inMemoryDatabaseBuilder(app, OndaluneDatabase::class.java).build()
+        val prefs = app.getSharedPreferences("loop_here_perf", Context.MODE_PRIVATE)
+        val track = SubsonicTrack("one", 1, "Song", "Artist", "a", "Album", "al", 100, 320, "FLAC")
+        try {
+            val playback = FakeLoopPlayback()
+            val controller = LoopController(prefs, db.dao(), scope, playback, { track })
+            repeat(200) { playback.position = 1000L + it; controller.loopHere() }
+            val timings = List(200) {
+                playback.position = 50_000L + it
+                val started = System.nanoTime()
+                controller.loopHere()
+                (System.nanoTime() - started) / 1_000_000.0
+            }.sorted()
+            assertEquals(50_199L - LoopController.ReactionMs, playback.fired!!.startSongMs)
+            println("Loop here: median ${timings[100]} ms, p95 ${timings[190]} ms (budget 4 ms)")
+            assertTrue("Loop here p95 ${timings[190]} ms exceeds 4 ms", timings[190] <= 4.0)
+        } finally { scope.cancel(); db.close() }
+    }
 }
