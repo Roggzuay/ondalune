@@ -1,0 +1,4 @@
+Patches and improvements.
+- A song that stopped loading when the connection dropped now tries again by itself
+- Songs from your server and YouTube Music start and stream faster
+- The Bass slider no longer moves on its own

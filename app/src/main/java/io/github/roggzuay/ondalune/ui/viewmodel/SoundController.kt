@@ -487,6 +487,33 @@ class SoundController(
         return snapshot
     }
 
+    /**
+     * Your own sound, kept while a song's saved sound is on so it can be put back when a song
+     * without one starts. On disk because the saved sound is: held only in memory, it was lost
+     * whenever Android closed the app mid-song, and the saved sound's bass then stayed on every
+     * song after as if you had set it yourself.
+     */
+    var soundBeforeProfile: SoundSnapshot? = loadHeldSound()
+        set(value) {
+            field = value
+            val edit = prefs.edit()
+            if (value == null) {
+                edit.remove(HeldSoundKey).remove(HeldPresetKey)
+            } else {
+                edit.putString(HeldSoundKey, RecipeCodec.encode(SoundRecipe("yours", sound = value.toRecipeSound(includeEq = true))))
+                    .putString(HeldPresetKey, value.eqPreset.name)
+            }
+            edit.apply()
+        }
+
+    private fun loadHeldSound(): SoundSnapshot? {
+        val encoded = prefs.getString(HeldSoundKey, null) ?: return null
+        val recipe = (RecipeCodec.decode(encoded) as? RecipeResult.Ok)?.recipe ?: return null
+        val preset = runCatching { EqualizerPreset.valueOf(prefs.getString(HeldPresetKey, null)!!) }
+            .getOrDefault(EqualizerPreset.FLAT_STUDIO)
+        return recipe.sound.toSnapshot(SoundSnapshot()).copy(eqPreset = preset)
+    }
+
     private fun persistRecipe() {
         _liveSound.value = currentSnapshot().toRecipeSound(includeEq = true)
         val encoded = RecipeCodec.encode(SoundRecipe(id = "live", sound = _liveSound.value))
@@ -618,3 +645,6 @@ data class EqCurve(val name: String, val bandsDb: List<Float>) {
         }
     }
 }
+
+private const val HeldSoundKey = "sound_held"
+private const val HeldPresetKey = "sound_held_eq_preset"

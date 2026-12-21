@@ -924,7 +924,9 @@ class OpenSubsonicClient {
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
         try {
             targetFile.parentFile?.mkdirs()
-            val req = Request.Builder().url(candidateUrl).get().build()
+            // A range from the start is the whole file all the same; without one YouTube sends it at
+            // the speed the song plays.
+            val req = Request.Builder().url(candidateUrl).header("Range", "bytes=0-").get().build()
             okHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(

@@ -433,14 +433,26 @@ class OndaluneAudioEngine(
     /** Bumped by every [playTrack]; a load that finishes after a newer request is dropped. */
     private val playRequest = AtomicInteger(0)
 
+    private val recovery = StreamRecovery()
+    private var recoveryJob: Job? = null
+    /** A streamed song that lost its connection, and where: it is opened again from there. Main thread. */
+    private var lostPlay: LostPlay? = null
+    private class LostPlay(val track: SubsonicTrack, val server: SubsonicServerConfig, val eq: EqualizerPreset, val atMs: Long)
+
     fun playTrack(
         track: SubsonicTrack,
         requestedServer: SubsonicServerConfig,
         eqPreset: EqualizerPreset,
-        startMs: Long = 0L
+        startMs: Long = 0L,
+        retrying: Boolean = false
     ) {
         val server = streamServerFor(track, requestedServer)
         val request = playRequest.incrementAndGet()
+        recoveryJob?.cancel()
+        recoveryJob = null
+        lostPlay = null
+        // A song you asked for gets its full set of tries; only the player's own retries count down.
+        if (!retrying) recovery.reset()
         // A loop ends on skip or track change, before the new song has even loaded. Scheduled
         // loops belong to a song: a restart of the same one (lossless fell behind) keeps them.
         if (track.id != playingTrackId) momentPlayer.schedule(emptyList())
@@ -450,7 +462,7 @@ class OndaluneAudioEngine(
             _isBuffering.value = true
             _audioSessionError.value = null
             _durationMs.value = (track.durationSec * 1000L).coerceAtLeast(10_000L)
-            _positionMs.value = 0L
+            _positionMs.value = startMs
             currentEqPreset = eqPreset
             trackTempo = track.bpm.takeIf { it > 0 }?.toFloat()
             masterVolumeGain = 1.0f
@@ -465,8 +477,11 @@ class OndaluneAudioEngine(
             effectChain.reset()
             requestSystemAudioFocus()
 
+            // Until the song is found on this device, a failure may be the network's.
+            var streamed = true
             try {
                 val (sourcePath, offline) = resolveSourcePath(track, server)
+                streamed = !offline && sourcePath.startsWith("http")
                 if (request != playRequest.get()) return@launch
                 _isPlayingOfflineFile.value = offline
                 // Real-time PCM DSP pipeline first (a Dolby stream goes to the phone's own Dolby engine
@@ -476,6 +491,11 @@ class OndaluneAudioEngine(
                     openOrConvert(sourcePath, track, server).also { opened ->
                         // A converted stream can't seek, so it's decoded up to [startMs] instead.
                         val source = (opened.playable as? Playable.Pcm)?.source ?: return@also
+                        if (startMs > 0L && isRawStream(opened.path, opened.server)) {
+                            // The server's own file, read by range: straight there, without fetching what is before.
+                            source.seekTo(startMs)
+                            return@also
+                        }
                         val target = startMs * source.sampleRate / 1000L
                         val scratch = FloatArray(4096 * 2)
                         while (source.positionFrames < target && request == playRequest.get()) {
@@ -494,18 +514,24 @@ class OndaluneAudioEngine(
                         startPcmPipeline(
                             QueuedSource(
                                 track, playable.source, track.durationSec * 1000L, replayGainLinear(track, replayGainMode),
-                                rawStreamFrom = opened.server.takeIf { !offline && isRawStream(opened.path, it) }
+                                rawStreamFrom = opened.server.takeIf { !offline && isRawStream(opened.path, it) },
+                                streamedFrom = requestedServer.takeIf { streamed }
                             )
                         )
                         if (startMs > 0L) _positionMs.value = startMs
                     }
                     is Playable.Dolby -> startDolbyPassthrough(playable.audio, playable.output, track, opened.path, fromMs = 0L)
                     is Playable.NoDecoder -> reportUnplayable(track, cantDecode(playable.mime))
-                    Playable.None -> startMediaPlayerFallback(opened.path, eqPreset)
+                    Playable.None -> startMediaPlayerFallback(opened.path, eqPreset, track, requestedServer.takeIf { streamed })
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (request != playRequest.get()) return@launch
+                if (streamed && StreamRecovery.isConnectionLoss(e)) {
+                    io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "lost the connection starting ${track.suffix} from server ${track.serverId}", e)
+                    recoverStream(track, requestedServer, eqPreset, startMs)
+                    return@launch
+                }
                 _isBuffering.value = false
                 _isPlaying.value = false
                 _reverbProcessingMode.value = ReverbProcessingMode.UNSUPPORTED_STREAM_ERROR
@@ -628,7 +654,10 @@ class OndaluneAudioEngine(
             // A FLAC deeper than 16-bit is read here, since Android's extractor would cut it to 16-bit.
             FlacFrames.open(context, path)?.let { flac -> CodecPcmSource.from(flac)?.let { return Playable.Pcm(it) } }
         }
-        val audio = OpenedAudio.open(context, path) ?: run {
+        // Android's own loader asks for the whole file without a range, which YouTube slows to the
+        // speed the song plays, and fetches the start of a song again for every look past a large
+        // tag. A stream the server converts keeps it: that one can't be read by range.
+        val audio = OpenedAudio.open(context, path, ownHttp = !converted) ?: run {
             // Unopenable here. MediaPlayer gets its usual try, except for a Dolby song this phone
             // couldn't decode in any container.
             val dolbyMime = track.dolbyMime()
@@ -707,6 +736,34 @@ class OndaluneAudioEngine(
         _isPlaying.value = true
     }
 
+    /**
+     * [track] lost its connection at [atMs]: it is opened again from there after a wait that grows
+     * with each loss in a row, and the player shows it is buffering meanwhile. After
+     * [StreamRecovery.MaxTries] the error shows, and Play opens it again from there. Main thread.
+     */
+    private fun recoverStream(track: SubsonicTrack, server: SubsonicServerConfig, eq: EqualizerPreset, atMs: Long) {
+        val lost = LostPlay(track, server, eq, atMs)
+        lostPlay = lost
+        _positionMs.value = atMs
+        _isPlaying.value = false
+        val wait = recovery.next(track.id, atMs)
+        if (wait == null) {
+            _isBuffering.value = false
+            _audioSessionError.value = "Lost the connection playing \"${track.title}\""
+            return
+        }
+        _isBuffering.value = true
+        _audioSessionError.value = null
+        val request = playRequest.get()
+        recoveryJob?.cancel()
+        recoveryJob = scope.launch {
+            delay(wait)
+            if (request != playRequest.get() || lostPlay !== lost) return@launch
+            recoveryJob = null
+            playTrack(track, server, eq, startMs = atMs, retrying = true)
+        }
+    }
+
     /** The Dolby engine let go of [track] at [positionMs]: decode it from there, or report it. Main thread. */
     private fun fallBackToDecoding(track: SubsonicTrack, path: String, positionMs: Long) {
         val request = playRequest.get()
@@ -749,8 +806,9 @@ class OndaluneAudioEngine(
      * [AudioTrack]. All of it in float at the song's own rate, so a 24-bit or hi-res song reaches the
      * AudioTrack whole. Changing reverb, EQ, speed or pitch modifies the live stream immediately. Near
      * the end of a song the next one is opened in the background so it can follow without a gap.
+     * Tests call it with a source of their own.
      */
-    private fun startPcmPipeline(first: QueuedSource) {
+    internal fun startPcmPipeline(first: QueuedSource) {
         trackTempo = first.track.bpm.takeIf { it > 0 }?.toFloat()
         val session = enterPcmPath(first.source.sampleRate)
 
@@ -875,11 +933,24 @@ class OndaluneAudioEngine(
                     }
                 }
             } catch (e: Exception) {
-                if (isPcmPipelineActive.get()) {
-                    _isBuffering.value = false
-                    _isPlaying.value = false
-                    io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "decoding stopped", e)
-                    _audioSessionError.value = e.localizedMessage ?: "PCM playback error"
+                // A pipeline already replaced can fail long after (a read blocked on a dead
+                // connection only gives up after its stall): it must not stop the song playing now,
+                // nor bring its own song back over it.
+                if (session == pipelineSession.get() && isActive && isPcmPipelineActive.get()) {
+                    // Nothing plays any more: Play must not just unpause a pipeline that is gone.
+                    isPcmPipelineActive.set(false)
+                    val cur = mixer.current
+                    val from = cur.streamedFrom
+                    if (from != null && e !is CancellationException && StreamRecovery.isConnectionLoss(e)) {
+                        val at = cur.positionMs()
+                        io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "lost the connection at ${at / 1000}s", e)
+                        withContext(Dispatchers.Main) { recoverStream(cur.track, from, currentEqPreset, at) }
+                    } else {
+                        _isBuffering.value = false
+                        _isPlaying.value = false
+                        io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "decoding stopped", e)
+                        _audioSessionError.value = e.localizedMessage ?: "PCM playback error"
+                    }
                 }
             } finally {
                 runCatching { trackOut?.stop() }
@@ -1058,7 +1129,8 @@ class OndaluneAudioEngine(
         }
         val queued = QueuedSource(
             track, source, track.durationSec * 1000L, replayGainLinear(track, replayGainMode),
-            rawStreamFrom = opened?.server?.takeIf { resolved?.second == false && isRawStream(opened.path, it) }
+            rawStreamFrom = opened?.server?.takeIf { resolved?.second == false && isRawStream(opened.path, it) },
+            streamedFrom = requestedServer.takeIf { resolved?.second == false && resolved.first.startsWith("http") }
         )
         if (pipelineSession.get() != session || !preparedNext.compareAndSet(null, queued)) {
             source.release()
@@ -1078,7 +1150,10 @@ class OndaluneAudioEngine(
 
     private fun startMediaPlayerFallback(
         dataSourcePath: String,
-        eqPreset: EqualizerPreset
+        eqPreset: EqualizerPreset,
+        track: SubsonicTrack? = null,
+        /** Where [track] streams from; null for a file on this device. */
+        streamedFrom: SubsonicServerConfig? = null
     ) {
         _effectsSupported.value = false
         isPcmPipelineActive.set(false)
@@ -1111,7 +1186,15 @@ class OndaluneAudioEngine(
                 _positionMs.value = _durationMs.value
                 onTrackEnded?.invoke()
             }
-            setOnErrorListener { _, what, extra ->
+            setOnErrorListener { mp, what, extra ->
+                if (track != null && streamedFrom != null &&
+                    (extra == MediaPlayer.MEDIA_ERROR_IO || extra == MediaPlayer.MEDIA_ERROR_TIMED_OUT)
+                ) {
+                    io.github.roggzuay.ondalune.data.diagnostics.Diagnostics.note("Playback", "stream lost its connection ($what/$extra)")
+                    // The player is in its error state now and can't say where it was; the ticker kept count.
+                    recoverStream(track, streamedFrom, eqPreset, _positionMs.value)
+                    return@setOnErrorListener true
+                }
                 _isBuffering.value = false
                 _isPlaying.value = false
                 _reverbProcessingMode.value = ReverbProcessingMode.UNSUPPORTED_STREAM_ERROR
@@ -1438,6 +1521,19 @@ class OndaluneAudioEngine(
             }
             return
         }
+        // Waiting to open a song again after its connection dropped: Pause stops waiting.
+        recoveryJob?.takeIf { it.isActive }?.let {
+            it.cancel()
+            recoveryJob = null
+            _isBuffering.value = false
+            return
+        }
+        // Play opens it again where it stopped, however many tries it took before.
+        lostPlay?.let { lost ->
+            recovery.reset()
+            playTrack(lost.track, lost.server, lost.eq, startMs = lost.atMs)
+            return
+        }
         if (isPcmPipelineActive.get()) {
             val currentlyPaused = isPcmPaused.get()
             if (currentlyPaused) {
@@ -1472,6 +1568,11 @@ class OndaluneAudioEngine(
     }
 
     fun pausePlayback() {
+        if (recoveryJob?.isActive == true) {
+            recoveryJob?.cancel()
+            recoveryJob = null
+            _isBuffering.value = false
+        }
         dolby?.let {
             it.pause()
             masterVolumeGain = 1.0f
@@ -1862,6 +1963,10 @@ class OndaluneAudioEngine(
     }
 
     fun release() {
+        recoveryJob?.cancel()
+        recoveryJob = null
+        // A song lost before the player was let go isn't one Play should bring back afterwards.
+        lostPlay = null
         releasePlayerInternal()
         unregisterNoisyReceiverIfNeeded()
         runCatching {

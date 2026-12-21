@@ -3637,7 +3637,8 @@ fun SonicLabModalOverlay(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.width(56.dp)
                                     )
-                                    Slider(
+                                    // Moves only from its handle, so scrolling the sheet past it can't.
+                                    io.github.roggzuay.ondalune.ui.components.ThumbSlider(
                                         value = dbValue,
                                         onValueChange = { onUpdateBand(idx, it) },
                                         valueRange = -12f..12f,
@@ -3660,7 +3661,7 @@ fun SonicLabModalOverlay(
                                 ) {
                                     Text(label, style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(56.dp))
-                                    Slider(value = value, onValueChange = update, valueRange = -12f..12f,
+                                    io.github.roggzuay.ondalune.ui.components.ThumbSlider(value = value, onValueChange = update, valueRange = -12f..12f,
                                         modifier = Modifier.weight(1f).testTag("eq_${label.lowercase()}_slider").semantics {
                                             contentDescription = "$label gain"
                                         })

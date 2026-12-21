@@ -125,7 +125,9 @@ class SoundProfileController(
      * whole queue stayed slowed. Null means no saved sound is in force and the sound is simply
      * yours, carrying from song to song as it always has.
      */
-    private var soundBeforeProfile: SoundSnapshot? = null
+    private var soundBeforeProfile: SoundSnapshot?
+        get() = sound.soundBeforeProfile
+        set(value) { sound.soundBeforeProfile = value }
 
     /** The sound as the playing song began, before anything was done to it for this song. */
     private var soundAtStart: SoundSnapshot = SoundSnapshot()

@@ -163,26 +163,45 @@ internal class WavPcmSource(file: File) : PcmSource {
  * The audio track of a file or stream as the extractor sees it, selected and ready to read. The
  * engine looks at [mime] before deciding how the song plays; whoever takes it must [release] it.
  */
-internal class OpenedAudio(val extractor: MediaExtractor, val format: MediaFormat) {
+internal class OpenedAudio(val extractor: MediaExtractor, val format: MediaFormat, val stream: HttpStream? = null) {
     val mime: String = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase()
-    fun release() = runCatching { extractor.release() }
+    fun release() {
+        runCatching { extractor.release() }
+        runCatching { stream?.close() }
+    }
 
     companion object {
-        /** Opens [path]'s first audio track; null when there is none or the container can't be read. */
-        fun open(context: Context, path: String): OpenedAudio? {
+        /**
+         * Opens [path]'s first audio track; null when there is none or the container can't be read.
+         * With [ownHttp], an http(s) stream is read through [HttpStream] rather than Android's own
+         * loader, and a connection that is lost while it opens throws instead of giving null, so the
+         * player can try again rather than hand the song to MediaPlayer.
+         */
+        fun open(context: Context, path: String, ownHttp: Boolean = false): OpenedAudio? {
             val extractor = MediaExtractor()
+            val stream = if (ownHttp && (path.startsWith("http://", true) || path.startsWith("https://", true))) HttpStream(path) else null
             return try {
-                extractor.setDataSourceOf(context, path)
+                if (stream != null) {
+                    // A song the server refuses, or a server that doesn't answer, fails here, plainly.
+                    stream.awaitAnswer()
+                    extractor.setDataSource(ByteSourceDataSource(stream))
+                } else {
+                    extractor.setDataSourceOf(context, path)
+                }
                 val trackIndex = (0 until extractor.trackCount).firstOrNull {
                     extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
                 } ?: run {
                     extractor.release()
+                    stream?.close()
                     return null
                 }
                 extractor.selectTrack(trackIndex)
-                OpenedAudio(extractor, extractor.getTrackFormat(trackIndex))
-            } catch (_: Throwable) {
+                OpenedAudio(extractor, extractor.getTrackFormat(trackIndex), stream)
+            } catch (e: Throwable) {
                 runCatching { extractor.release() }
+                val lost = stream?.failure
+                stream?.close()
+                if (lost != null) throw lost
                 null
             }
         }
@@ -321,6 +340,9 @@ internal class CodecPcmSource private constructor(
                 val inBuf = codec.getInputBuffer(inIndex)
                 val sampleSize = if (inBuf != null) input.readSampleData(inBuf, 0) else -1
                 if (sampleSize < 0) {
+                    // A lost connection reads as the end too: say so, so the song is picked up again
+                    // where it stopped instead of ending early.
+                    input.failure?.let { throw it }
                     codec.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     inputEos = true
                 } else {
@@ -416,7 +438,7 @@ internal class CodecPcmSource private constructor(
          * sample rate is known; null if nothing here decodes it. A Dolby stream this phone has no
          * decoder for throws [NoDecoderException] instead.
          */
-        fun from(opened: OpenedAudio): CodecPcmSource? = start(ExtractorInput(opened.extractor), opened.format, opened.mime)
+        fun from(opened: OpenedAudio): CodecPcmSource? = start(ExtractorInput(opened.extractor, opened.stream), opened.format, opened.mime)
 
         /** A FLAC deeper than 16-bit, read by [FlacFrames] so its decoder can give float; null if it won't decode. */
         fun from(flac: FlacFrames): CodecPcmSource? = start(flac, flac.format(), "audio/flac")
@@ -467,8 +489,11 @@ internal class CodecPcmSource private constructor(
             } catch (e: NoDecoderException) {
                 throw e
             } catch (_: Throwable) {
+                val lost = input.failure
                 runCatching { created?.release() }
                 input.release()
+                // The connection went, not the decoder: the player tries the song again.
+                if (lost != null) throw lost
                 null
             }
         }
@@ -524,7 +549,9 @@ internal class QueuedSource(
     private val metadataDurationMs: Long,
     var gain: Float = 1f,
     /** The server's original file over the network, with [server] to fetch a converted copy instead. */
-    val rawStreamFrom: SubsonicServerConfig? = null
+    val rawStreamFrom: SubsonicServerConfig? = null,
+    /** The source it streams from, as it was asked for; null for a file on this device. Opened again from there when the connection drops. */
+    val streamedFrom: SubsonicServerConfig? = null,
 ) {
     val durationFrames: Long
         get() = source.durationFrames.takeIf { it > 0L } ?: (metadataDurationMs * source.sampleRate / 1000L)
