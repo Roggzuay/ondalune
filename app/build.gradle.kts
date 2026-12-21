@@ -54,7 +54,7 @@ tasks.withType<Test>().configureEach {
     "*EngineEqTest", "*SourceFilterTest", "*ServerSaveTest", "*YouTubeMusicSourceIntegrationTest", "*InnerTubeSecurityTest",
     "*DatabaseMigrationTest", "*RecipeFixturesTest", "*LookFixturesTest", "*ThemeBackupIntegrationTest", "*ThemeImportIntegrationTest", "*SoundProfileControllerTest", "*BackupTest",
     "*RecipeStorageIntegrationTest", "*OpenSubsonicRecipeTest", "*EffectChainTest", "*LiveRecipeTest",
-    "*EngineLoopTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest",
+    "*EngineLoopTest", "*EngineStreamRecoveryTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest",
     "*ThemeEngineIntegrationTest", "*HeroLayoutIntegrationTest", "*LaunchRevealIntegrationTest", "*NavigationPlacementIntegrationTest",
     "*RemixIntegrationTest", "*PageControlsIntegrationTest", "*PageRowsIntegrationTest",
     "*NavigationBallIntegrationTest", "*WholeAppIntegrationTest", "*TabletDeskIntegrationTest"
@@ -80,8 +80,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Bump for every delivered update, including previews. F-Droid reads these literal values.
-    versionCode = 490200
-    versionName = "2.5.2"
+    versionCode = 490300
+    versionName = "2.5.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())

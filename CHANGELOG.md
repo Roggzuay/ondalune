@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.3 (2026-12-21)
+
+Patches and improvements.
+
+### Fixed
+- **Songs try again when the connection drops.** A song that stopped loading because the connection dropped stayed stuck until you skipped away and back. It now picks up again by itself, from where it stopped, once the connection is back.
+- **Faster streams.** Songs from your server and from YouTube Music took longer to start than they should, and YouTube Music could stream slowly. Both start and play faster now.
+- **Bass stays where you put it.** Scrolling the equalizer could nudge the Bass and Treble sliders, and a song's saved sound could stay on after the app restarted. Neither happens now.
+
 ## 2.5.2 (2026-12-18)
 
 Patches and improvements.

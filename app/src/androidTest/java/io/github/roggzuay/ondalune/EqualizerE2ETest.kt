@@ -83,6 +83,19 @@ class EqualizerE2ETest {
             slider("3.6kHz").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(-12f, -12f..12f))
             slider("Bass").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(6f, -12f..12f))
             slider("Treble").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(-4f, -12f..12f))
+            // Scrolling the sheet with a thumb that lands on the Treble track, away from its
+            // handle, and wobbles sideways before going up. That used to set Treble to wherever
+            // the thumb landed.
+            slider("Treble").performTouchInput {
+                down(androidx.compose.ui.geometry.Offset(width * 0.85f, centerY))
+                moveBy(androidx.compose.ui.geometry.Offset(30f, -8f))
+                moveBy(androidx.compose.ui.geometry.Offset(20f, -6f))
+                repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(2f, -40f)) }
+                up()
+            }
+            compose.waitForIdle()
+            assertEquals(-4f, prefs.getFloat("eq_treble", 0f))
+            slider("Treble").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(-4f, -12f..12f))
         } finally {
             scenario?.close()
             dao.updateServer(server.copy(isDemoServer = false, isActive = false))

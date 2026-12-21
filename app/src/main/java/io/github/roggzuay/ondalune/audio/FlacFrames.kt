@@ -7,10 +7,7 @@ import android.os.ParcelFileDescriptor
 import java.io.Closeable
 import java.io.FileInputStream
 import java.io.IOException
-import java.io.InputStream
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.max
@@ -128,6 +125,8 @@ internal class FlacFrames private constructor(
         }
         cur?.let { anchor = it.pos }
     }
+
+    override val failure: IOException? get() = (src as? HttpStream)?.failure
 
     override fun release() {
         runCatching { src.close() }
@@ -268,12 +267,14 @@ internal class FlacFrames private constructor(
          */
         fun open(context: Context, path: String): FlacFrames? {
             val src = runCatching { ByteSource.open(context, path) }.getOrNull() ?: return null
-            return try {
-                parse(src).also { if (it == null) src.close() }
-            } catch (_: Exception) {
-                runCatching { src.close() }
-                null
-            }
+            val parsed = try { parse(src) } catch (_: Exception) { null }
+            if (parsed != null) return parsed
+            // A stream that was lost or refused says so, rather than looking like a file that
+            // isn't FLAC: the player would open it all over again and wait out another stall.
+            val lost = (src as? HttpStream)?.failure
+            runCatching { src.close() }
+            if (lost != null) throw lost
+            return null
         }
 
         private fun parse(src: ByteSource): FlacFrames? {
@@ -346,15 +347,26 @@ internal interface EncodedInput {
     /** Moves to the frame at or before [timeUs]. */
     fun seekTo(timeUs: Long)
     fun release()
+    /**
+     * Why the input stopped early, when it did: a lost connection rather than the end of the song.
+     * Android's extractor reports both as -1.
+     */
+    val failure: IOException? get() = null
 }
 
-internal class ExtractorInput(private val extractor: android.media.MediaExtractor) : EncodedInput {
+/** Android's extractor, reading [stream] when the bytes come from this app's own [HttpStream], which it closes after. */
+internal class ExtractorInput(
+    private val extractor: android.media.MediaExtractor,
+    private val stream: HttpStream? = null,
+) : EncodedInput {
     override fun readSampleData(buffer: ByteBuffer, offset: Int) = extractor.readSampleData(buffer, offset)
     override val sampleTime: Long get() = extractor.sampleTime
     override fun advance() = extractor.advance()
     override fun seekTo(timeUs: Long) = extractor.seekTo(timeUs, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    override val failure: IOException? get() = stream?.failure
     override fun release() {
         runCatching { extractor.release() }
+        runCatching { stream?.close() }
     }
 }
 
@@ -378,7 +390,7 @@ internal interface ByteSource : Closeable {
 
     companion object {
         fun open(context: Context, path: String): ByteSource = when {
-            path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true) -> HttpByteSource(path)
+            path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true) -> HttpStream(path)
             isDocumentPath(path) -> {
                 val fd = context.contentResolver.openFileDescriptor(Uri.parse(path), "r") ?: throw IOException("No document")
                 ChannelByteSource(FileInputStream(fd.fileDescriptor).channel, fd)
@@ -396,147 +408,5 @@ private class ChannelByteSource(private val channel: FileChannel, private val fd
     override fun close() {
         runCatching { channel.close() }
         runCatching { fd?.close() }
-    }
-}
-
-/**
- * An HTTP stream read ahead on its own thread, a few MB at most, so a slow moment on the network
- * doesn't reach the speaker. Reading elsewhere than straight on (a seek) starts a new request there,
- * with a Range header; a server that ignores it is read from the start and skipped forward.
- */
-private class HttpByteSource(private val url: String) : ByteSource {
-    private val lock = Object()
-    private val ring = ByteArray(4 shl 20)
-    /** Stream position of the first byte held, where it sits in [ring], and how many are held. */
-    private var start = 0L
-    private var head = 0
-    private var held = 0
-    private var atEnd = false
-    private var failure: IOException? = null
-    private var generation = 0
-    private var closed = false
-    @Volatile
-    override var size = -1L
-        private set
-    private var connection: HttpURLConnection? = null
-
-    init {
-        Thread(::fetch, "Ondalune HTTP read-ahead").apply { isDaemon = true }.start()
-    }
-
-    override fun read(position: Long, dst: ByteArray, offset: Int, length: Int): Int {
-        synchronized(lock) {
-            if (position < start || position > start + held) {
-                // Not straight on: fetch from there instead.
-                start = position
-                head = 0
-                held = 0
-                atEnd = false
-                failure = null
-                generation++
-                runCatching { connection?.disconnect() }
-                lock.notifyAll()
-            }
-            val skip = (position - start).toInt()
-            head = (head + skip) % ring.size
-            held -= skip
-            start = position
-            val deadline = System.nanoTime() + 30_000_000_000L
-            while (held == 0) {
-                if (atEnd) return -1
-                failure?.let { throw it }
-                if (closed) throw IOException("Closed")
-                val left = (deadline - System.nanoTime()) / 1_000_000L
-                if (left <= 0) throw IOException("Stream stalled")
-                lock.wait(left)
-            }
-            val n = min(length, min(held, ring.size - head))
-            System.arraycopy(ring, head, dst, offset, n)
-            head = (head + n) % ring.size
-            held -= n
-            start += n
-            lock.notifyAll()
-            return n
-        }
-    }
-
-    private fun fetch() {
-        val chunk = ByteArray(64 shl 10)
-        var tries = 0
-        while (true) {
-            val (gen, from) = synchronized(lock) {
-                while (!closed && (atEnd || failure != null)) lock.wait()
-                if (closed) return
-                generation to (start + held)
-            }
-            var input: InputStream? = null
-            try {
-                val c = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 20_000
-                    if (from > 0) setRequestProperty("Range", "bytes=$from-")
-                }
-                synchronized(lock) { connection = c }
-                val code = c.responseCode
-                if (code !in 200..299) throw IOException("HTTP $code")
-                input = c.inputStream
-                val total = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
-                    ?: c.contentLengthLong.takeIf { it >= 0 && code == 200 }
-                if (total != null) size = total
-                if (from > 0 && code == 200) {
-                    // The server sent the whole file: skip to where reading stands.
-                    var left = from
-                    while (left > 0) {
-                        val s = input.skip(left)
-                        if (s <= 0) { if (input.read() < 0) throw IOException("Short stream") else left-- } else left -= s
-                    }
-                }
-                while (true) {
-                    val room = synchronized(lock) {
-                        while (!closed && gen == generation && held == ring.size) lock.wait()
-                        if (closed || gen != generation) -1 else ring.size - held
-                    }
-                    if (room < 0) break
-                    val n = input.read(chunk, 0, min(room, chunk.size))
-                    synchronized(lock) {
-                        if (closed || gen != generation) return@synchronized
-                        if (n < 0) atEnd = true else {
-                            var w = (head + held) % ring.size
-                            var left = n
-                            var from2 = 0
-                            while (left > 0) {
-                                val k = min(left, ring.size - w)
-                                System.arraycopy(chunk, from2, ring, w, k)
-                                w = (w + k) % ring.size
-                                from2 += k
-                                left -= k
-                            }
-                            held += n
-                        }
-                        lock.notifyAll()
-                    }
-                    if (n < 0) break
-                    tries = 0
-                }
-            } catch (e: IOException) {
-                synchronized(lock) {
-                    if (!closed && gen == generation && ++tries >= 3) {
-                        failure = e
-                        lock.notifyAll()
-                    }
-                }
-                if (tries < 3) runCatching { Thread.sleep(300L * tries) }
-            } finally {
-                runCatching { input?.close() }
-            }
-        }
-    }
-
-    override fun close() {
-        synchronized(lock) {
-            closed = true
-            lock.notifyAll()
-            runCatching { connection?.disconnect() }
-        }
     }
 }

@@ -954,4 +954,21 @@ class SoundProfileControllerTest {
         assertEquals(ReverbPreset.LARGE_HALL, sound.reverbState.value.preset)
         assertEquals(0f, profiles.glide.value, 0.0001f)
     }
+
+    @Test
+    fun `a song's saved bass does not become yours when the app restarts mid-song`() = runTest(UnconfinedTestDispatcher()) {
+        val bassy = SoundSnapshot(bassDb = 3.8f, trebleDb = -0.1f)
+        db.dao().upsertSoundProfile(soundProfileOf(1, SoundProfileScope.TRACK, track.id, bassy, 1))
+        controller().onTrackStarted(track, autoApply = true)
+        landSlide()
+        assertEquals(3.8f, sound.bassDb.value, 0.01f)
+
+        // Android closes the app while that song's sound is on, and it starts again.
+        sound = SoundController(prefs, OndalunePlaybackRuntime.getOrCreateEngine(app, OpenSubsonicClient())) { }
+        val restarted = controller()
+        restarted.onTrackStarted(track.copy(id = "s2", albumId = "al2"), autoApply = true)
+        landSlide()
+        assertEquals("your own bass", 0f, sound.bassDb.value, 0.01f)
+        assertEquals("your own treble", 0f, sound.trebleDb.value, 0.01f)
+    }
 }
