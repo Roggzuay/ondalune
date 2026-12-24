@@ -23,6 +23,10 @@ import io.github.roggzuay.ondalune.data.network.OpenSubsonicClient
 import io.github.roggzuay.ondalune.data.model.SourceType
 import io.github.roggzuay.ondalune.data.model.isLocalSource
 import io.github.roggzuay.ondalune.data.model.LocalFileRecord
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import io.github.roggzuay.ondalune.data.model.LocalFolder
 import io.github.roggzuay.ondalune.data.source.FolderPermissions
@@ -535,9 +539,47 @@ class OndaluneRepository(
     fun deriveFolders(tracks: List<SubsonicTrack>): List<SubsonicFolder> =
         DemoSubsonicCatalog.deriveFoldersFromTracks(tracks)
 
-    /** Album ids in [server]'s own [type] order for Home; empty when it has none or can't say. */
-    suspend fun albumOrder(server: SubsonicServerConfig, type: String): List<String> =
-        runCatching { sourceFor(server).albumOrder(server, type) }.getOrNull().orEmpty()
+    /** Album ids in [server]'s own [type] order for Home; null when it has none or couldn't answer. */
+    suspend fun albumOrder(server: SubsonicServerConfig, type: String): List<String>? =
+        try {
+            sourceFor(server).albumOrder(server, type)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+    /**
+     * Brings in the songs of the albums in [albumIds] the library doesn't have yet: ones [server]
+     * added since the last sync, so Home's "Recently added" can show them. The first
+     * [MissingAlbumLimit], in [albumIds] order. Nothing before the first sync, which brings
+     * everything. Returns how many songs came in.
+     */
+    suspend fun addMissingAlbums(server: SubsonicServerConfig, albumIds: List<String>): Int {
+        if (!isServer(server)) return 0
+        val have = dao.getAlbumIdsForServer(server.id).toHashSet()
+        if (have.isEmpty()) return 0
+        val missing = albumIds.asSequence().filter { it.isNotBlank() && it !in have }.take(MissingAlbumLimit).toList()
+        if (missing.isEmpty()) return 0
+        val source = sourceFor(server)
+        val songs = missing.chunked(8).flatMap { batch ->
+            coroutineScope {
+                batch.map { id ->
+                    async {
+                        try {
+                            source.albumSongs(server, id).orEmpty()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                }.awaitAll().flatten()
+            }
+        }.map { it.copy(serverId = server.id) }
+        if (songs.isNotEmpty()) dao.insertTracks(songs)
+        return songs.size
+    }
 
     /** [server]'s catalogue songs for [query]; empty when it has none or can't answer. */
     suspend fun searchCatalog(server: SubsonicServerConfig, query: String): List<SubsonicTrack> =
@@ -554,6 +596,9 @@ class OndaluneRepository(
     suspend fun activeServer(): SubsonicServerConfig? = dao.getActiveServer()?.takeUnless { it.isLocalSource }
 
     companion object {
+        /** Most albums [addMissingAlbums] fetches at once; past that, a full sync brings the rest. */
+        const val MissingAlbumLimit = 24
+
         /** A music server of your own: not YouTube Music, the demo or this phone's music. */
         fun isServer(server: SubsonicServerConfig): Boolean =
             server.source != SourceType.YOUTUBE_MUSIC && !server.isDemoServer && !server.isLocalSource

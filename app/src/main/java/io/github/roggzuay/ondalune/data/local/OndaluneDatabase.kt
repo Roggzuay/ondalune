@@ -253,6 +253,9 @@ interface OndaluneDao {
     @Query("SELECT * FROM subsonic_tracks WHERE serverId = :serverId")
     suspend fun getTracksForServerOnce(serverId: Long): List<SubsonicTrack>
 
+    @Query("SELECT DISTINCT albumId FROM subsonic_tracks WHERE serverId = :serverId")
+    suspend fun getAlbumIdsForServer(serverId: Long): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTracks(tracks: List<SubsonicTrack>)
 

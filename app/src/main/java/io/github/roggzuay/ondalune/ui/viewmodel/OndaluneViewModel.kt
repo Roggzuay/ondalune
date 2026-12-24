@@ -311,6 +311,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
     private val songAnalysis = SongAnalysis(application)
 
     private var cutoutSyncJob: Job? = null
+    private var cutoutSyncServerId: Long? = null
     private var remoteSearchJob: Job? = null
 
     val isPlaying: StateFlow<Boolean> = audioEngine.isPlaying
@@ -872,7 +873,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
 
     // ---- Home shelves -------------------------------------------------------------------
     /** Server-side album orderings keyed by getAlbumList2 type (newest / recent / frequent). */
-    private val _serverAlbumOrder = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val homeOrder = HomeAlbumOrder(repository)
 
     /** Locally played track ids, most recent first (persisted; feeds "Jump back in"). */
     private val _recentTrackIds = MutableStateFlow(
@@ -924,7 +925,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
 
     val homeShelves: StateFlow<HomeShelves> = combine(
         tracks,
-        combine(_serverAlbumOrder, localPlayCounts) { order, plays -> order to plays },
+        combine(homeOrder.order, localPlayCounts) { order, plays -> order to plays },
         _recentTrackIds,
         songFeatures,
         yourMixTracks
@@ -1037,16 +1038,22 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
      * Home's album orders from every source in the library: [server] (or the server in use, when
      * [server] is a companion) and its companions, the sources taking turns in each shelf.
      */
-    fun refreshHomeShelves(server: SubsonicServerConfig = activeServer()) {
+    fun refreshHomeShelves(server: SubsonicServerConfig = activeServer(), withCompanions: Boolean = true): Job =
         viewModelScope.launch {
             val companions = repository.companionSources()
             val primary = if (companions.any { it.id == server.id }) activeServer() else server
-            val all = (listOf(primary) + companions.filter { it.id != primary.id }).filterNot { it.isDemoServer }
-            if (all.isEmpty()) return@launch
-            val fetched = listOf("newest", "recent", "frequent").associateWith { type ->
-                interleave(all.map { repository.albumOrder(it, type) })
-            }
-            _serverAlbumOrder.value = fetched.filterValues { it.isNotEmpty() }
+            homeOrder.refresh(primary, companions, withCompanions)
+        }
+
+    /**
+     * Back in the app: the server may have added music since (the app syncs on its own only once,
+     * or on a schedule if one is set), so Home's orders and the songs of new albums are brought up
+     * to date. Only the server is asked; YouTube Music answers on a sync.
+     */
+    fun refreshOnForeground() {
+        viewModelScope.launch {
+            val server = repository.activeServer() ?: return@launch
+            refreshHomeShelves(server, withCompanions = false)
         }
     }
 
@@ -1534,7 +1541,11 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
      */
     fun triggerQuickSync(server: SubsonicServerConfig = activeServer()) {
         updates.refreshUpdateInfo(force = true) // pulling Home down also looks for a new version
+        // Pulling again while this server is still syncing only started the sync over, so the new
+        // music took several pulls to arrive.
+        if (cutoutSyncJob?.isActive == true && cutoutSyncServerId == server.id) return
         cutoutSyncJob?.cancel()
+        cutoutSyncServerId = server.id
         cutoutSyncJob = viewModelScope.launch {
             _isCutoutSyncActive.value = true
             _isSyncing.value = true
@@ -1561,7 +1572,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             withTimeoutOrNull(1500L) { while (shown < syncedCount) delay(32L) }
             counter.cancel()
             markFullSync(server)
-            refreshHomeShelves(server)
+            refreshHomeShelves(server, withCompanions = false).join() // syncCompanions() asks YouTube Music next
             syncCompanions()
             _isSyncing.value = false
             _statusBanner.value = "Synced ${countOf(syncedCount, "track")} from ${server.name}"
@@ -2564,6 +2575,7 @@ class OndaluneViewModel(application: Application) : AndroidViewModel(application
             if (!joins) _activeServerId.value = server.id
             val diag = repository.switchActiveServer(server)
             _pingDiagnostic.value = diag.copy(serverId = server.id)
+            refreshHomeShelves(server)
             _statusBanner.value = if (joins) "${server.name} is in your library next to ${activeServer().name}"
                 else "Active Server: ${server.name}"
             _isSyncing.value = false

@@ -54,7 +54,7 @@ tasks.withType<Test>().configureEach {
     "*EngineEqTest", "*SourceFilterTest", "*ServerSaveTest", "*YouTubeMusicSourceIntegrationTest", "*InnerTubeSecurityTest",
     "*DatabaseMigrationTest", "*RecipeFixturesTest", "*LookFixturesTest", "*ThemeBackupIntegrationTest", "*ThemeImportIntegrationTest", "*SoundProfileControllerTest", "*BackupTest",
     "*RecipeStorageIntegrationTest", "*OpenSubsonicRecipeTest", "*EffectChainTest", "*LiveRecipeTest",
-    "*EngineLoopTest", "*EngineStreamRecoveryTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest",
+    "*EngineLoopTest", "*EngineStreamRecoveryTest", "*RecentlyAddedIntegrationTest", "*RememberedLoopTest", "*LoopControllerTest", "*LoopShortcutIntegrationTest", "*SoundShortcutsTest",
     "*ThemeEngineIntegrationTest", "*HeroLayoutIntegrationTest", "*LaunchRevealIntegrationTest", "*NavigationPlacementIntegrationTest",
     "*RemixIntegrationTest", "*PageControlsIntegrationTest", "*PageRowsIntegrationTest",
     "*NavigationBallIntegrationTest", "*WholeAppIntegrationTest", "*TabletDeskIntegrationTest"
@@ -80,8 +80,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Bump for every delivered update, including previews. F-Droid reads these literal values.
-    versionCode = 490300
-    versionName = "2.5.3"
+    versionCode = 490301
+    versionName = "2.5.3.1-preview"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
@@ -215,6 +215,7 @@ dependencies {
   androidTestImplementation(libs.androidx.espresso.intents)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
+  androidTestImplementation(libs.okhttp.mockwebserver)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)

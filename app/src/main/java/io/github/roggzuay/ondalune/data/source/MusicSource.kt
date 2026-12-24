@@ -63,6 +63,9 @@ interface MusicSource {
      */
     suspend fun albumOrder(server: SubsonicServerConfig, type: String): List<String>? = null
 
+    /** The songs of one album, for an album the server added since the last sync. Null when the source can't say. */
+    suspend fun albumSongs(server: SubsonicServerConfig, albumId: String): List<SubsonicTrack>? = null
+
     /**
      * Songs in the source's whole catalogue matching [query], not just the library: what search
      * offers beyond your own music. Null when the source has no catalogue or couldn't answer.
@@ -100,6 +103,9 @@ class OpenSubsonicSource(private val client: OpenSubsonicClient) : MusicSource {
 
     override suspend fun albumOrder(server: SubsonicServerConfig, type: String) =
         client.fetchAlbumListIds(server, type, size = 500)
+
+    override suspend fun albumSongs(server: SubsonicServerConfig, albumId: String) =
+        client.fetchAlbumTracks(server, albumId)
 
     override suspend fun playlistSongs(server: SubsonicServerConfig, playlistId: String) =
         client.fetchPlaylistSongs(server, playlistId)

@@ -523,7 +523,8 @@ fun OndaluneMainShell(viewModel: OndaluneViewModel, openedTheme: android.net.Uri
     val savedEqCurves by viewModel.sound.savedEqCurves.collectAsStateWithLifecycle()
     val lastBackupMs by viewModel.lastBackupMs.collectAsStateWithLifecycle()
     val listenBrainz by viewModel.listenBrainz.state.collectAsStateWithLifecycle()
-    LaunchedEffect(viewModel.activeServer().id) { viewModel.refreshHomeShelves() }
+    // Each time the app comes back: the server may have new music since. Switching servers refreshes on its own.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refreshOnForeground() }
 
     val activeServer = viewModel.activeServer()
     val reverbProcessingMode by viewModel.reverbProcessingMode.collectAsStateWithLifecycle()
