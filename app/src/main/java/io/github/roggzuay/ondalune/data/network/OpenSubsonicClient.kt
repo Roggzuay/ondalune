@@ -323,25 +323,28 @@ class OpenSubsonicClient {
         server: SubsonicServerConfig,
         type: String,
         size: Int = 20
-    ): List<String> = withContext(Dispatchers.IO) {
+    ): List<String>? = withContext(Dispatchers.IO) {
         if (server.isDemoServer) return@withContext emptyList()
         val url = buildEndpointUrl(
             server = server,
             endpoint = "getAlbumList2",
             queryParams = mapOf("type" to type, "size" to size.toString())
         )
-        if (url.isBlank()) return@withContext emptyList()
+        if (url.isBlank()) return@withContext null
+        // Null when the server couldn't answer, so Home keeps the order it had; empty when it has no albums.
         try {
             okHttpClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                val list = JSONObject(resp.body?.string().orEmpty())
+                if (!resp.isSuccessful) return@withContext null
+                val albums = JSONObject(resp.body?.string().orEmpty())
                     .optJSONObject("subsonic-response")
-                    ?.optJSONObject("albumList2")
-                    ?.optJSONArray("album") ?: return@withContext emptyList()
+                    ?.optJSONObject("albumList2") ?: return@withContext null
+                val list = albums.optJSONArray("album") ?: return@withContext emptyList()
                 (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("id")?.takeIf(String::isNotBlank) }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
