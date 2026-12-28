@@ -24,14 +24,16 @@ jobs:
       - name: Install Android platform 37 (Android 17)
         run: sdkmanager --install "platforms;android-37.0"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Robolectric Android SDK jars
+        run: ./gradlew :app:prepareRobolectricSdk -Pondalune.ciRobolectric=true --no-configuration-cache
       - name: Unit
         run: |
-          ./gradlew testDebugUnitTest -PtestStage=unit --no-configuration-cache
-          ./gradlew testDebugUnitTest -PtestStage=unit -Pondalune.selfUpdate=false --no-configuration-cache
+          ./gradlew testDebugUnitTest -Pondalune.ciRobolectric=true -PtestStage=unit --no-configuration-cache
+          ./gradlew testDebugUnitTest -Pondalune.ciRobolectric=true -PtestStage=unit -Pondalune.selfUpdate=false --no-configuration-cache
       - name: Integration
         run: |
-          ./gradlew testDebugUnitTest -PtestStage=integration --no-configuration-cache
-          ./gradlew testDebugUnitTest -PtestStage=integration -Pondalune.selfUpdate=false --no-configuration-cache
+          ./gradlew testDebugUnitTest -Pondalune.ciRobolectric=true -PtestStage=integration --no-configuration-cache
+          ./gradlew testDebugUnitTest -Pondalune.ciRobolectric=true -PtestStage=integration -Pondalune.selfUpdate=false --no-configuration-cache
       - name: Enable KVM for device tests
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -63,8 +65,8 @@ jobs:
             ./gradlew connectedDebugAndroidTest --no-configuration-cache && ./gradlew connectedDebugAndroidTest -Pondalune.selfUpdate=false --no-configuration-cache; rc=$?; adb logcat -d > e2e-logcat.txt || true; exit $rc
       - name: Performance (100 ms for a warm index of 10,000 songs)
         run: |
-          ./gradlew testDebugUnitTest -PtestStage=perf --no-configuration-cache
-          ./gradlew testDebugUnitTest -PtestStage=perf -Pondalune.selfUpdate=false --no-configuration-cache
+          ./gradlew testDebugUnitTest -Pondalune.ciRobolectric=true -PtestStage=perf --no-configuration-cache
+          ./gradlew testDebugUnitTest -Pondalune.ciRobolectric=true -PtestStage=perf -Pondalune.selfUpdate=false --no-configuration-cache
       - name: Ship — build and lint all distributions
         run: |
           mkdir -p artifacts
@@ -84,6 +86,7 @@ jobs:
           name: verification-reports
           path: |
             app/build/reports/
+            app/build/test-results/
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
             e2e-logcat.txt
