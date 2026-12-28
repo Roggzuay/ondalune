@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.4 (2026-12-28)
+
+### Fixed
+- **Recently added shows new albums.** After your server has scanned in new music, newly added albums now show up on Home when you open the app, without repeated searches or refreshes.
+
 ## 2.5.3 (2026-12-21)
 
 Patches and improvements.
