@@ -46,6 +46,39 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// Resolve Robolectric's runtime SDK jars through Gradle in CI, before any test worker starts.
+// Jars are deliberately not on the test classpath: Robolectric loads each in its own sandbox.
+// Keep these coordinates in sync with DefaultSdkProvider in Robolectric and our @Config SDKs.
+if (providers.gradleProperty("ondalune.ciRobolectric").orNull == "true") {
+  check(libs.versions.robolectric.get() == "4.16.1") {
+    "Update the CI Robolectric SDK coordinates when upgrading Robolectric."
+  }
+  val sdkVersions = listOf(
+    "9-robolectric-4913185-2-i7",   // API 28
+    "11-robolectric-6757853-i7",   // API 30
+    "12-robolectric-7732740-i7",   // API 31
+    "16-robolectric-13921718-i7"   // API 36 (also used for resources)
+  )
+  val sdkJars = sdkVersions.map { version ->
+    // Separate configurations prevent Gradle from selecting just the newest of these versions.
+    configurations.detachedConfiguration(
+      dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+  }
+  val sdkDir = layout.buildDirectory.dir("robolectric-sdks")
+  val prepareSdk = tasks.register<Sync>("prepareRobolectricSdk") {
+    group = "verification"
+    description = "Resolve the Android SDK jars used by Robolectric tests."
+    sdkJars.forEach { from(it) }
+    into(sdkDir)
+  }
+  tasks.withType<Test>().configureEach {
+    dependsOn(prepareSdk)
+    inputs.dir(sdkDir)
+    systemProperty("robolectric.dependency.dir", sdkDir.get().asFile.absolutePath)
+  }
+}
+
 // CI runs these stages in order; an ordinary local test run still includes every test.
 tasks.withType<Test>().configureEach {
   val integrationTests = listOf(
