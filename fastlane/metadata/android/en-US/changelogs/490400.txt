@@ -1,0 +1,1 @@
+Fixed: recently added albums now appear on Home after your server scans new music, without repeated searches or refreshes.
